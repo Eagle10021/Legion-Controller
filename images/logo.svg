@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Legion Control logo: a lightning bolt on a dark rounded square. Original artwork (not Lenovo's).
+  Editable in Inkscape, Figma or any text editor. The accent colour is used in three places and is #39c5bb here:
+    - the glow polygon fill            (id "glow")
+    - the bolt gradient's bottom stop   (id "bolt-bottom")
+    - the bolt gradient's top stop is a lighter tint of the same colour (id "bolt-top")
+  The app redraws this same shape with the desktop's accent colour (legion_control/logo.py).
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Legion Control</title>
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#23252c"/>
+      <stop offset="1" stop-color="#121317"/>
+    </linearGradient>
+    <linearGradient id="bolt" x1="0" y1="0" x2="0" y2="1">
+      <stop id="bolt-top" offset="0" stop-color="#7ff3e8"/>
+      <stop id="bolt-bottom" offset="1" stop-color="#39c5bb"/>
+    </linearGradient>
+    <filter id="blur" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="7"/>
+    </filter>
+  </defs>
+
+  <g id="plate-group">
+    <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#plate)"/>
+    <rect x="8.75" y="8.75" width="238.5" height="238.5" rx="55.5" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1.5"/>
+  </g>
+
+  <g id="bolt-group">
+    <polygon id="glow" points="145.5,40.5 78.0,140.5 120.5,140.5 103.0,215.5 178.0,108.0 133.0,108.0" fill="#39c5bb" opacity="0.55" filter="url(#blur)"/>
+    <polygon id="bolt-shape" points="145.5,40.5 78.0,140.5 120.5,140.5 103.0,215.5 178.0,108.0 133.0,108.0" fill="url(#bolt)" stroke="#bff6f1" stroke-opacity="0.5" stroke-width="2" stroke-linejoin="round"/>
+  </g>
+</svg>

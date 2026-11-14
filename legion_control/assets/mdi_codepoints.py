@@ -56,4 +56,7 @@ CODEPOINTS = {
     "timer-outline": 0xF051B,
     "palette-swatch-variant": 0xF195A,
     "weather-night": 0xF0594,
+    "wallpaper": 0xF0E09,
+    "palette-swatch": 0xF08B5,
+    "invert-colors": 0xF0301,
 }

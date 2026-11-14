@@ -2,9 +2,16 @@
 
 ## [Unreleased]
 ### Added
+- **New logo:** an original lightning-bolt logo (`images/logo.svg`, editable) replaces the Senko picture as the app icon. The header logo, tray icon and window icon take the desktop's accent colour (Material You) and follow it when the wallpaper changes; Settings → Appearance switches that off to use the theme colour.
+- **Colours from the wallpaper:** a Wallpaper button next to the hex and RGB fields sets the colour from the desktop wallpaper's main colour (the live wallpaper's still frame for a live one). The lighting card has Wallpaper palette (four wallpaper colours across the zones) and Complementary (the main colour and the one opposite it). Patterns that use one colour, such as Scanner, and a single selected zone get the wallpaper's main colour. Colours are made vivid for the keys.
+- **Material You colour:** a Material You button under the colour fields sets the zones to the desktop accent colour, and a Material You pill in the footer (next to the Home Assistant one) keeps the keyboard on it, fading zone by zone whenever it changes.
+- **Zone-by-zone fades and Follow the wallpaper:** new wallpaper colours arrive one zone at a time, slowly, in a random order each time (about four seconds; Settings → Wallpaper colours switches it off). A Follow the wallpaper switch under the palette buttons changes the colours by itself when the wallpaper changes, using the last mode chosen. Editing a colour by hand stops a fade in progress.
 - **Device power from Longarm:** lock, sleep, restart and shutdown, with computer or server role and allow switches stored on this machine.
 - **Longarm support:** the [Longarm](https://github.com/Eagle10021/Longarm) Android app can control the keyboard, screen brightness, volume, power and charging over Tailscale or the home network, using an encrypted connection and a pairing code from Settings.
 - **Attention flash:** the keyboard flashes over the current lighting, even when it's off, while a KDE window asks for attention or a Claude Code session is waiting, then returns to the previous lighting. Settings has the on/off switch, a colour picker or Material You colour (made vivid for the keys), and a test button. Other programs can report through the `org.legioncontrol.Attention` D-Bus service.
+
+### Fixed
+- **System information was out of date:** the kernel (and every other detail) came from a cache that was filled once and never refreshed, and an old `sys_info_cache.json` in the app folder brought it back after the cache was deleted. The window now reads everything from the system each time it opens and again every few seconds while open. Only the RAM speed (which needs a password to read) is cached, and it is asked for again if the installed memory changes.
 
 ## [3.0.0] - 2026-10-23
 ### Changed

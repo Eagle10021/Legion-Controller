@@ -25,6 +25,16 @@ SHORT_LABELS = {"wave": "Wave", "hue": "Hue", "Battery": "Battery"}
 ATTENTION_PATTERN = ((True, 180), (False, 180), (True, 180), (False, 900))
 
 
+def colour_use(effect):
+    """How a pattern uses the zone colours: "multi" (each zone can differ), "single" (one colour for the whole
+    keyboard, the first zone's) or "none" (fixed or rainbow colours, the zone colours are ignored)."""
+    if effect in ("static", "breath", "Heartbeat", "Soft Wave"):
+        return "multi"
+    if effect == "Scanner":
+        return "single"
+    return "none"
+
+
 def is_software(effect):
     return effect in SOFTWARE_EFFECTS
 

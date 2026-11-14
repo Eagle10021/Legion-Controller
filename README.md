@@ -121,7 +121,7 @@ To switch local AI engines from the phone, add `ai_engines` to the `phone` secti
 
 * USB protocol from the [l5p-kbl](https://github.com/imShara/l5p-kbl) reverse-engineering work by Shara and Drakanio.
 * Icons: [Material Design Icons](https://pictogrammers.com/library/mdi/) by Pictogrammers (Pictogrammers Free License, see `legion_control/assets/MDI-LICENSE.txt`).
-* App icon: Senko Loaf (`images/Senko_Loaf.jpg`).
+* App logo: original artwork, `images/logo.svg` (editable; `images/logo.png` is the PNG). The app redraws it in the desktop accent colour (`legion_control/logo.py`). Not affiliated with or endorsed by Lenovo; "Legion" is a Lenovo trademark used only to name the supported laptops.
 
 ## License
 

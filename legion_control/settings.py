@@ -27,6 +27,10 @@ DEFAULTS = {
     "attention_flash": True,
     "attention_color": "ffb000",
     "attention_material_you": False,
+    "logo_follow_system": True,   # the logo takes the desktop accent colour instead of the theme's
+    "wallpaper_follow": False,     # keyboard colours change by themselves when the wallpaper does
+    "wallpaper_fade": True,        # ... one zone at a time, in a random order, instead of all at once
+    "wallpaper_mode": "palette",   # "single", "palette" or "complement": what the last wallpaper choice was
     "profiles": {"Default": dict(DEFAULT_PROFILE)},
     "home_assistant": {
         "enabled": False,

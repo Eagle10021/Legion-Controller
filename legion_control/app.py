@@ -3,10 +3,12 @@ import json
 import logging
 import os
 import queue
+import random
 import re
 import secrets
 import socket
 import threading
+import time
 import tkinter.font as tkfont
 from tkinter import filedialog
 
@@ -16,9 +18,11 @@ import pystray
 from . import attention
 from . import battery as batt
 from . import effects as fx
+from . import logo as logo_art
 from . import settings as cfg
 from . import sysinfo
 from . import themes as T
+from . import wallpaper as wp
 from .ha_link import HALink
 from .hardware import (LedController, PowerController, platform_profile_choices, read_platform_profile,
                        set_platform_profile)
@@ -87,6 +91,15 @@ class LegionApp(ctk.CTk):
         self.pref_attention = ctk.BooleanVar(value=self.conf["attention_flash"])
         self.attention_color = self.conf["attention_color"]
         self.pref_attention_my = ctk.BooleanVar(value=self.conf["attention_material_you"])
+        self.pref_logo_follow = ctk.BooleanVar(value=self.conf.get("logo_follow_system", True))
+        self._logo_color = None
+        self.pref_wall_follow = ctk.BooleanVar(value=self.conf.get("wallpaper_follow", False))
+        self.pref_wall_fade = ctk.BooleanVar(value=self.conf.get("wallpaper_fade", True))
+        self.wall_mode = self.conf.get("wallpaper_mode", "palette")
+        self.pref_my_follow = ctk.BooleanVar(value=self.conf.get("material_follow", False))
+        self._my_seen, self._my_force = None, False
+        self._wall_seen, self._wall_force, self._wall_busy = None, False, False
+        self._fade_job, self._fade = None, None
         self._flash_color = self.attention_color
         self.attention = attention.AttentionTracker()
         self._flashing = False
@@ -96,7 +109,11 @@ class LegionApp(ctk.CTk):
         self.sw_step = 0
         self.sw_colors = ["000000"] * 4
         self.battery = batt.read_battery(self.battery_path, self.power.get_conservation())
-        self.sysinfo = cfg.load_json(cfg.SYSINFO_CACHE)
+        # only the RAM speed is cached (reading it asks for the password); everything else is read live each time
+        cached = cfg.load_json(cfg.SYSINFO_CACHE)
+        self.sysinfo = {k: cached[k] for k in ("RAM Speed", "_ram_asked", "_ram_for") if k in cached}
+        if set(cached) != set(self.sysinfo):           # drop details kept by older versions, which showed a stale kernel
+            cfg.save_json(cfg.SYSINFO_CACHE, self.sysinfo)
         self._save_job = None
         self._loading = True
         self._ui_calls = queue.Queue()  # work from background threads, run on the UI thread by command_loop
@@ -120,6 +137,9 @@ class LegionApp(ctk.CTk):
         self.after(250, self.command_loop)
         self.after(1000, self.ha_heartbeat)
         self.after(250, self.attention_loop)
+        self.after(5000, self.logo_loop)
+        self.after(4000, self.wall_follow_loop)
+        self.after(3000, self.material_follow_loop)
         self.after(500, self.phone_loop)
         attention.start_service(self.attention)
         self.pref_attention.trace_add("write", lambda *_: self.sync_attention_watcher())
@@ -176,7 +196,7 @@ class LegionApp(ctk.CTk):
         # Header
         header = ctk.CTkFrame(root, fg_color="transparent")
         header.pack(fill="x", padx=26, pady=(18, 10))
-        self.logo = ctk.CTkLabel(header, text="", image=icon("lightning-bolt", self.accent, 34))
+        self.logo = ctk.CTkLabel(header, text="")
         self.logo.pack(side="left", padx=(0, 10))
         titles = ctk.CTkFrame(header, fg_color="transparent")
         titles.pack(side="left")
@@ -208,6 +228,13 @@ class LegionApp(ctk.CTk):
                                      font=self.font(11), text_color=T.TEXT_SEC, command=self.show_settings)
         self.ha_pill.pack(side="right", padx=12)
         ToolTip(self.ha_pill, "Home Assistant link (click for settings)", self.font(10))
+        self.my_pill = ctk.CTkButton(footer, text="Material You", image=icon("palette-swatch", T.TEXT_DIM, 16),
+                                     compound="left", height=28, fg_color=T.FIELD, hover_color=T.FIELD_HOVER,
+                                     corner_radius=14, font=self.font(11), text_color=T.TEXT_SEC,
+                                     command=self.toggle_material_follow)
+        self.my_pill.pack(side="right", padx=(12, 0))
+        ToolTip(self.my_pill, "Keep the keyboard on the desktop's Material You colour, fading to it when it changes",
+                self.font(10))
 
         # Body: two columns sharing the width 2:3, scrolling when the window is short
         body = ctk.CTkScrollableFrame(root, fg_color="transparent", corner_radius=0)
@@ -342,6 +369,33 @@ class LegionApp(ctk.CTk):
         self.zone_hint = self.label(body, "", 11, color=T.TEXT_DIM)
         self.zone_hint.pack(pady=(6, 0))
 
+        self.label(body, "Zone colours from the wallpaper", 11, "bold", T.TEXT_DIM).pack(anchor="w", pady=(12, 3))
+        wrow = ctk.CTkFrame(body, fg_color="transparent")
+        wrow.pack(fill="x")
+        self.wall_btns = {}
+        for i, (mode, text, ic, tip) in enumerate((
+                ("palette", "Wallpaper palette", "palette-swatch", "Four colours from the wallpaper across the zones"),
+                ("complement", "Complementary", "invert-colors",
+                 "The wallpaper's main colour and the colour opposite it, across the zones"))):
+            wrow.grid_columnconfigure(i, weight=1, uniform="wall")
+            b = ctk.CTkButton(wrow, text=text, image=icon(ic, "#cccccc", 15), compound="left", height=32,
+                              font=self.font(11, "bold"), fg_color=T.FIELD, hover_color=T.FIELD_HOVER,
+                              text_color="#cccccc", corner_radius=8,
+                              command=lambda m=mode: self.colors_from_wallpaper(m))
+            b.grid(row=0, column=i, sticky="ew", padx=2)
+            ToolTip(b, tip, self.font(10))
+            self.wall_btns[mode] = b
+        self.wall_hint = self.label(body, "", 11, color=T.TEXT_DIM, wraplength=560, justify="left")
+        self.wall_hint.pack(anchor="w", pady=(4, 0))
+        frow = ctk.CTkFrame(body, fg_color="transparent")
+        frow.pack(fill="x", pady=(8, 0))
+        self.label(frow, "Follow the wallpaper", 12, color=T.TEXT).pack(side="left")
+        self.wall_follow_switch = ctk.CTkSwitch(frow, text="", variable=self.pref_wall_follow, width=44,
+                                                progress_color=self.accent, command=self.on_wall_follow)
+        self.wall_follow_switch.pack(side="right")
+        self.label(body, "When the wallpaper changes the colours change with it, one zone at a time in a random order.",
+                   11, color=T.TEXT_DIM, wraplength=560, justify="left").pack(anchor="w")
+
     def place_zone_buttons(self):
         """Centre each zone button under its zone in the keyboard drawing."""
         bounds = self.preview.zone_bounds()
@@ -372,6 +426,17 @@ class LegionApp(ctk.CTk):
             e.pack()
             e.bind("<Return>", self.on_rgb_entered)
             self.rgb_entries.append(e)
+        src = ctk.CTkFrame(body, fg_color="transparent")
+        src.pack(pady=(10, 0))
+        for text, ic, tip, cmd in (
+                ("Wallpaper", "wallpaper", "Use the wallpaper's main colour", lambda: self.colors_from_wallpaper("single")),
+                ("Material You", "palette-swatch", "Use the desktop's Material You accent colour",
+                 self.colors_from_material)):
+            b = ctk.CTkButton(src, text=text, image=icon(ic, "#cccccc", 15), compound="left", width=130, height=30,
+                              font=self.font(11), fg_color=T.FIELD, hover_color=T.FIELD_HOVER, corner_radius=8,
+                              command=cmd)
+            b.pack(side="left", padx=4)
+            ToolTip(b, tip, self.font(10))
 
         lower = ctk.CTkFrame(body, fg_color="transparent")
         lower.pack(fill="x", pady=(14, 0))
@@ -416,10 +481,12 @@ class LegionApp(ctk.CTk):
             line.configure(fg_color=a)
         for lbl, name, size in self.accent_icons:
             lbl.configure(image=icon(name, a, size))
-        self.logo.configure(image=icon("lightning-bolt", a, 34))
+        self.refresh_logo()
         self.batt_bar.configure(progress_color=a)
         self.batt_watts.configure(text_color=a)
         self.live_switch.configure(progress_color=a)
+        self.wall_follow_switch.configure(progress_color=a)
+        self.refresh_my_pill()
         self.refresh_controls()
         self.refresh_charge_modes()
         self.refresh_battery_icon()
@@ -446,6 +513,13 @@ class LegionApp(ctk.CTk):
                           text_color=on if sel else ("#dddddd" if lit else "#666666"),
                           image=icon("power" if lit else "power-off", on if sel else ("#ffffff" if lit else "#666666"),
                                      14))
+        use = fx.colour_use(self.effect)
+        self.wall_hint.configure(text={
+            "multi": "Palette spreads four wallpaper colours over the zones; complementary uses its main colour and the "
+                     "opposite. With one zone selected, that zone gets one of them.",
+            "single": "This pattern uses a single colour, so every option here uses the wallpaper's main colour.",
+            "none": "This pattern ignores the zone colours; the choice is kept for the next colour pattern.",
+        }[use])
         self.zone_hint.configure(text="Editing all zones. Click a zone on the keyboard to edit it alone."
                                  if self.selected == -1 else
                                  f"Editing zone {self.selected + 1}. Click outside the keys to edit all zones.")
@@ -487,6 +561,7 @@ class LegionApp(ctk.CTk):
         return [self.selected] if self.selected != -1 else [0, 1, 2, 3]
 
     def set_color(self, hex_val, remember=False, from_picker=False):
+        self.cancel_fade()
         hex_val = hex_val.lstrip("#").lower()
         for i in self.targets():
             self.colors[i] = hex_val
@@ -555,6 +630,164 @@ class LegionApp(ctk.CTk):
             self.last_on[i] = self.colors[i]
         if self.selected in (1, 2):
             self.sync_color_fields(self.colors[self.selected])
+        self.changed()
+
+    def wallpaper_zones(self, zone_colours, selected_only):
+        """What the zones get from four wallpaper colours: patterns that use one colour take the first, and with one
+        zone selected (and selected_only) only that zone changes. Returns {zone: 'rrggbb'}."""
+        if fx.colour_use(self.effect) == "single":
+            zone_colours = [zone_colours[0]] * 4
+        if selected_only and self.selected != -1:
+            return {self.selected: zone_colours[self.selected]}
+        return dict(enumerate(zone_colours))
+
+    def colors_from_wallpaper(self, mode):
+        """Colours from the desktop wallpaper: mode "single" (its main colour), "palette" (four colours from it) or
+        "complement" (its main colour and the opposite one). Patterns that use one colour, and a single selected
+        zone, get one colour of the result; a solid pattern therefore always gets the wallpaper's main colour."""
+        path = wp.wallpaper_path()
+        if not path or not os.path.isfile(path):
+            self.set_status("Couldn't read the wallpaper")
+            return
+        try:
+            zone_colours = wp.zone_colours(path, mode)
+        except OSError as e:
+            log.warning("Wallpaper %s unreadable: %s", path, e)
+            self.set_status("Couldn't read the wallpaper")
+            return
+        if not zone_colours:
+            self.set_status("The wallpaper has no colour to use")
+            return
+        self.wall_mode = mode
+        self.schedule_save()
+        self.fade_to(self.wallpaper_zones(zone_colours, True))
+        self.set_status("Colours taken from the wallpaper")
+
+    def colors_from_material(self):
+        """Set the zones to the desktop's Material You accent colour (vivid for the keys)."""
+        color = attention.material_you_color()
+        if not color:
+            self.set_status("Material You colours aren't available")
+            return
+        self.cancel_fade()
+        self.fade_to(self.wallpaper_zones([color] * 4, True))
+        self.set_status("Colour taken from Material You")
+
+    def toggle_material_follow(self):
+        self.pref_my_follow.set(not self.pref_my_follow.get())
+        if self.pref_my_follow.get():
+            self._my_force = True
+        self.refresh_my_pill()
+        self.schedule_save()
+
+    def refresh_my_pill(self):
+        a, on = self.accent, self.on_accent
+        if self.pref_my_follow.get():
+            self.my_pill.configure(fg_color=a, hover_color=a, text_color=on, image=icon("palette-swatch", on, 16))
+        else:
+            self.my_pill.configure(fg_color=T.FIELD, hover_color=T.FIELD_HOVER, text_color=T.TEXT_SEC,
+                                   image=icon("palette-swatch", T.TEXT_DIM, 16))
+
+    def material_follow_loop(self):
+        """With the Material You pill on: when the desktop accent changes (it follows the wallpaper a moment after it
+        changes), fade the keyboard to it. Reading the colour file is cheap, so this runs on the UI thread."""
+        if self.pref_my_follow.get():
+            color = attention.material_you_color()
+            force, self._my_force = self._my_force, False
+            if color and (force or (self._my_seen is not None and color != self._my_seen)):
+                self.fade_to(self.wallpaper_zones([color] * 4, False))
+                self.set_status("Colour follows Material You")
+            if color:
+                self._my_seen = color
+        self.after(3000, self.material_follow_loop)
+
+    def on_wall_follow(self):
+        self.schedule_save()
+        if self.pref_wall_follow.get():
+            self._wall_force = True      # take the current wallpaper's colours straight away
+
+    def wall_follow_loop(self):
+        """With "Follow the wallpaper" on: when the wallpaper changes, work out its colours on a background thread (asking
+        Plasma and reading the image can take a moment) and fade the keyboard to them."""
+        if self.pref_wall_follow.get() and not self.pref_my_follow.get() and not self._wall_busy:
+            self._wall_busy = True
+            mode, force = self.wall_mode, self._wall_force
+            self._wall_force = False
+
+            def work():
+                try:
+                    path = wp.wallpaper_path()
+                    if not path or (path == self._wall_seen and not force):
+                        return
+                    colours = wp.zone_colours(path, mode) if os.path.isfile(path) else None
+                    self.call_soon(lambda: self._wall_changed(path, colours, force))
+                except Exception:
+                    log.exception("Following the wallpaper failed")
+                finally:
+                    self._wall_busy = False
+
+            threading.Thread(target=work, daemon=True).start()
+        self.after(4000, self.wall_follow_loop)
+
+    def _wall_changed(self, path, colours, force):
+        first = self._wall_seen is None
+        self._wall_seen = path
+        if colours and (force or not first):          # at start-up the saved colours stay until the wallpaper changes
+            self.fade_to(self.wallpaper_zones(colours, False))
+            self.set_status("Colours follow the wallpaper")
+
+    # ------------------------------------------------------------------ fading between colours
+    FADE_STAGGER, FADE_LENGTH = 0.9, 1.4      # seconds between one zone starting and the next, and each zone's own fade
+
+    def cancel_fade(self):
+        if self._fade_job is not None:
+            self.after_cancel(self._fade_job)
+            self._fade_job = None
+        self._fade = None
+
+    def fade_to(self, new):
+        """Change zones to new colours ({zone: 'rrggbb'}): slowly, one zone after another in a random order each time
+        (about four seconds for all four), or at once when fading is off."""
+        self.cancel_fade()
+        if self.effect == "off":
+            self.effect = "static"
+        changes = {i: c for i, c in new.items() if c != self.colors[i]}
+        if not changes or not self.pref_wall_fade.get():
+            for i, c in changes.items():
+                self.colors[i] = c
+            self.finish_fade(new)
+            return
+        order = random.sample(list(changes), len(changes))
+        self._fade = {"order": order, "from": {i: self.colors[i] for i in changes}, "to": changes,
+                      "t0": time.monotonic(), "all": new}
+        self.fade_step()
+
+    def fade_step(self):
+        f = self._fade
+        if f is None:
+            return
+        elapsed = time.monotonic() - f["t0"]
+        for k, zone in enumerate(f["order"]):
+            t = max(0.0, min(1.0, (elapsed - k * self.FADE_STAGGER) / self.FADE_LENGTH))
+            t = t * t * (3 - 2 * t)                                  # ease in and out
+            self.colors[zone] = wp.mix(f["from"][zone], f["to"][zone], t)
+        if elapsed >= (len(f["order"]) - 1) * self.FADE_STAGGER + self.FADE_LENGTH:
+            self._fade = self._fade_job = None
+            for zone, c in f["to"].items():
+                self.colors[zone] = c
+            self.finish_fade(f["all"])
+            return
+        self.redraw_preview()
+        if self.live_preview.get() and not fx.is_software(self.effect):
+            self.apply_settings()                                    # software patterns read the colours every frame
+        self._fade_job = self.after(80, self.fade_step)
+
+    def finish_fade(self, new):
+        for i, c in new.items():
+            self.last_on[i] = self.colors[i]
+        shown = self.selected if self.selected != -1 else 0
+        self.sync_color_fields(self.colors[shown])
+        self.add_history(self.colors[next(iter(new))])
         self.changed()
 
     def remember_current(self):
@@ -978,6 +1211,9 @@ class LegionApp(ctk.CTk):
             "pref_batt_low": self.thresholds[0], "pref_batt_green": self.thresholds[1],
             "pref_batt_full": self.thresholds[2], "attention_flash": self.pref_attention.get(),
             "attention_color": self.attention_color, "attention_material_you": self.pref_attention_my.get(),
+            "logo_follow_system": self.pref_logo_follow.get(),
+            "wallpaper_follow": self.pref_wall_follow.get(), "wallpaper_fade": self.pref_wall_fade.get(),
+            "wallpaper_mode": self.wall_mode, "material_follow": self.pref_my_follow.get(),
             "profiles": self.profiles})
         try:
             cfg.save(self.conf)
@@ -1013,6 +1249,15 @@ class LegionApp(ctk.CTk):
                           command=lambda: (self.refresh_controls(), self.schedule_save(),
                                            then and then())).pack(side="right")
             self.label(box, hint, 11, color=T.TEXT_DIM).pack(anchor="w")
+
+        section("APPEARANCE", "palette")
+        switch("Logo follows the system colour", self.pref_logo_follow,
+               "The logo, tray icon and window icon use your desktop's accent colour (Material You) instead of the theme's.",
+               lambda: self.refresh_logo())
+
+        section("WALLPAPER COLOURS", "wallpaper")
+        switch("Fade zone by zone", self.pref_wall_fade,
+               "A new colour set arrives one zone at a time, in a random order, over about four seconds.")
 
         section("ZONE EDITING", "keyboard-variant")
         switch("Opposite colour pulse", self.pref_blink_opposite, "The selected zone flashes its inverted colour.")
@@ -1208,31 +1453,59 @@ class LegionApp(ctk.CTk):
         grid.pack(fill="both", expand=True, padx=36, pady=12)
         grid.grid_columnconfigure(1, weight=1)
 
-        def render():
+        shown = {}
+
+        def render(info):
             if not top.winfo_exists():
                 return
+            shown.clear()
+            shown.update(info)
             for w in grid.winfo_children():
                 w.destroy()
-            for r, (k, v) in enumerate(sysinfo.display_rows(self.sysinfo)):
+            for r, (k, v) in enumerate(sysinfo.display_rows(info)):
                 self.label(grid, k, 12, "bold", self.accent, anchor="e").grid(row=r, column=0, sticky="ne",
                                                                              padx=(0, 14), pady=4)
                 self.label(grid, v, 12, color="#cccccc", anchor="w", justify="left", wraplength=420).grid(
                     row=r, column=1, sticky="w", pady=4)
 
+        def live_info():
+            """Everything read from the system right now, plus the cached RAM speed while the installed memory is the same."""
+            info = sysinfo.basic_info()
+            if self.sysinfo.get("_ram_for", info.get("Memory")) != info.get("Memory"):
+                for key in ("RAM Speed", "_ram_asked"):      # memory was changed: the speed is asked for again
+                    self.sysinfo.pop(key, None)
+            if self.sysinfo.get("RAM Speed"):
+                info["RAM Speed"] = self.sysinfo["RAM Speed"]
+            return info
+
         def work():
-            if "CPU" not in self.sysinfo:
-                self.sysinfo.update(sysinfo.basic_info())
-                cfg.save_json(cfg.SYSINFO_CACHE, self.sysinfo)
-                self.after(0, render)
-            if "RAM Speed" not in self.sysinfo and not self.sysinfo.get("_ram_asked"):
+            info = live_info()
+            self.after(0, lambda: render(info))
+            if "RAM Speed" not in info and not self.sysinfo.get("_ram_asked"):
                 speed = sysinfo.ram_speed()
                 self.sysinfo["_ram_asked"] = True
                 if speed:
                     self.sysinfo["RAM Speed"] = speed
-                cfg.save_json(cfg.SYSINFO_CACHE, self.sysinfo)
-            self.after(0, lambda: (render(), top.winfo_exists() and status.configure(text="")))
+                    info["RAM Speed"] = speed
+                self.sysinfo["_ram_for"] = info.get("Memory")
+                cfg.save_json(cfg.SYSINFO_CACHE, self.sysinfo)   # no stale hardware details are kept in it
+                self.after(0, lambda: render(info))
+            self.after(0, lambda: top.winfo_exists() and status.configure(text=""))
 
-        render()
+        def refresh():
+            """While the window is open, read the system again every few seconds and redraw if anything changed."""
+            if not top.winfo_exists():
+                return
+
+            def reread():
+                info = live_info()
+                if info != shown:
+                    self.after(0, lambda: render(info))
+
+            threading.Thread(target=reread, daemon=True).start()
+            top.after(5000, refresh)
+
+        top.after(5000, refresh)
         threading.Thread(target=work, daemon=True).start()
         ctk.CTkButton(top, text="Close", width=120, height=32, fg_color=T.FIELD, hover_color=T.FIELD_HOVER,
                       command=top.destroy).pack(pady=16)
@@ -1263,10 +1536,37 @@ class LegionApp(ctk.CTk):
             pass
         self.destroy()
 
+    def logo_color(self):
+        """Accent colour for the logo, 'rrggbb': the desktop's (Material You) when that is on and readable, else the theme's."""
+        return (self.pref_logo_follow.get() and attention.material_you_color()) or self.accent.lstrip("#")
+
+    def refresh_logo(self, force=True):
+        """Redraw the logo in the header, the tray and the window icon in the current colour."""
+        color = self.logo_color()
+        if not force and color == self._logo_color:
+            return
+        self._logo_color = color
+        art = logo_art.render(color, 76)
+        self.logo.configure(image=ctk.CTkImage(light_image=art, dark_image=art, size=(38, 38)))
+        if getattr(self, "tray", None):
+            self.tray.icon = logo_art.render(color, 64)
+        try:
+            from PIL import ImageTk
+            self._window_icon = ImageTk.PhotoImage(logo_art.render(color, 128))
+            self.iconphoto(True, self._window_icon)
+        except (ImportError, Exception) as e:   # a window icon is optional: the desktop entry still has one
+            log.debug("Window icon not set: %s", e)
+
+    def logo_loop(self):
+        """The desktop colour changes with the wallpaper: follow it without a restart."""
+        if self.pref_logo_follow.get():
+            self.refresh_logo(force=False)
+        self.after(5000, self.logo_loop)
+
     def setup_tray(self):
         menu = (pystray.MenuItem("Show Legion Control", self.show_window, default=True),
                 pystray.MenuItem("Exit", self.quit_app))
-        self.tray = pystray.Icon("legioncontrol", icon_image("lightning-bolt", "#FFD700", 64), "Legion Control", menu)
+        self.tray = pystray.Icon("legioncontrol", logo_art.render(self.logo_color(), 64), "Legion Control", menu)
         threading.Thread(target=self.tray.run, daemon=True).start()
 
     def start_instance_listener(self):

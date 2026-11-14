@@ -4,7 +4,7 @@
 APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 # Define paths
-ICON_PATH="$APP_DIR/images/Senko_Loaf.jpg"
+ICON_PATH="$APP_DIR/images/logo.png"
 EXEC_PATH="$APP_DIR/run.sh"
 DESKTOP_FILE="$HOME/.local/share/applications/legion-controller.desktop"
 
