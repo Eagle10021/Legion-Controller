@@ -93,10 +93,11 @@ class LegionApp(ctk.CTk):
         self.pref_attention_my = ctk.BooleanVar(value=self.conf["attention_material_you"])
         self.pref_logo_follow = ctk.BooleanVar(value=self.conf.get("logo_follow_system", True))
         self._logo_color = None
-        self.pref_wall_follow = ctk.BooleanVar(value=self.conf.get("wallpaper_follow", False))
+        # one setting behind the footer pill and the switch in the lighting card
+        self.pref_follow = ctk.BooleanVar(value=bool(self.conf.get("colour_follow")))
+        self.follow_source = self.conf.get("colour_source", "wallpaper")
         self.pref_wall_fade = ctk.BooleanVar(value=self.conf.get("wallpaper_fade", True))
         self.wall_mode = self.conf.get("wallpaper_mode", "palette")
-        self.pref_my_follow = ctk.BooleanVar(value=self.conf.get("material_follow", False))
         self._my_seen, self._my_force = None, False
         self._wall_seen, self._wall_force, self._wall_busy = None, False, False
         self._fade_job, self._fade = None, None
@@ -228,13 +229,13 @@ class LegionApp(ctk.CTk):
                                      font=self.font(11), text_color=T.TEXT_SEC, command=self.show_settings)
         self.ha_pill.pack(side="right", padx=12)
         ToolTip(self.ha_pill, "Home Assistant link (click for settings)", self.font(10))
-        self.my_pill = ctk.CTkButton(footer, text="Material You", image=icon("palette-swatch", T.TEXT_DIM, 16),
-                                     compound="left", height=28, fg_color=T.FIELD, hover_color=T.FIELD_HOVER,
-                                     corner_radius=14, font=self.font(11), text_color=T.TEXT_SEC,
-                                     command=self.toggle_material_follow)
-        self.my_pill.pack(side="right", padx=(12, 0))
-        ToolTip(self.my_pill, "Keep the keyboard on the desktop's Material You colour, fading to it when it changes",
-                self.font(10))
+        self.follow_pill = ctk.CTkButton(footer, text="Follow colours", image=icon("palette-swatch", T.TEXT_DIM, 16),
+                                         compound="left", height=28, fg_color=T.FIELD, hover_color=T.FIELD_HOVER,
+                                         corner_radius=14, font=self.font(11), text_color=T.TEXT_SEC,
+                                         command=self.toggle_follow)
+        self.follow_pill.pack(side="right", padx=(12, 0))
+        ToolTip(self.follow_pill, "Keep the keyboard on the last wallpaper or Material You colours you chose, fading "
+                "to the new ones when they change. Same switch as in the lighting card.", self.font(10))
 
         # Body: two columns sharing the width 2:3, scrolling when the window is short
         body = ctk.CTkScrollableFrame(root, fg_color="transparent", corner_radius=0)
@@ -389,11 +390,12 @@ class LegionApp(ctk.CTk):
         self.wall_hint.pack(anchor="w", pady=(4, 0))
         frow = ctk.CTkFrame(body, fg_color="transparent")
         frow.pack(fill="x", pady=(8, 0))
-        self.label(frow, "Follow the wallpaper", 12, color=T.TEXT).pack(side="left")
-        self.wall_follow_switch = ctk.CTkSwitch(frow, text="", variable=self.pref_wall_follow, width=44,
-                                                progress_color=self.accent, command=self.on_wall_follow)
-        self.wall_follow_switch.pack(side="right")
-        self.label(body, "When the wallpaper changes the colours change with it, one zone at a time in a random order.",
+        self.label(frow, "Follow the wallpaper / Material You", 12, color=T.TEXT).pack(side="left")
+        self.follow_switch = ctk.CTkSwitch(frow, text="", variable=self.pref_follow, width=44,
+                                           progress_color=self.accent, command=self.on_follow)
+        self.follow_switch.pack(side="right")
+        self.label(body, "Keeps the keyboard on your last choice above and changes it, one zone at a time in a random "
+                   "order, when the wallpaper or Material You colour changes. The footer button is the same switch.",
                    11, color=T.TEXT_DIM, wraplength=560, justify="left").pack(anchor="w")
 
     def place_zone_buttons(self):
@@ -485,8 +487,8 @@ class LegionApp(ctk.CTk):
         self.batt_bar.configure(progress_color=a)
         self.batt_watts.configure(text_color=a)
         self.live_switch.configure(progress_color=a)
-        self.wall_follow_switch.configure(progress_color=a)
-        self.refresh_my_pill()
+        self.follow_switch.configure(progress_color=a)
+        self.refresh_follow_pill()
         self.refresh_controls()
         self.refresh_charge_modes()
         self.refresh_battery_icon()
@@ -659,7 +661,7 @@ class LegionApp(ctk.CTk):
             self.set_status("The wallpaper has no colour to use")
             return
         self.wall_mode = mode
-        self.schedule_save()
+        self.set_follow_source("wallpaper")
         self.fade_to(self.wallpaper_zones(zone_colours, True))
         self.set_status("Colours taken from the wallpaper")
 
@@ -670,28 +672,43 @@ class LegionApp(ctk.CTk):
             self.set_status("Material You colours aren't available")
             return
         self.cancel_fade()
+        self._my_seen = color
+        self.set_follow_source("material")
         self.fade_to(self.wallpaper_zones([color] * 4, True))
         self.set_status("Colour taken from Material You")
 
-    def toggle_material_follow(self):
-        self.pref_my_follow.set(not self.pref_my_follow.get())
-        if self.pref_my_follow.get():
-            self._my_force = True
-        self.refresh_my_pill()
+    def set_follow_source(self, source):
+        """What Follow keeps the keyboard on: the last wallpaper choice or Material You."""
+        self.follow_source = source
+        self.refresh_follow_pill()
         self.schedule_save()
 
-    def refresh_my_pill(self):
+    def toggle_follow(self):
+        """The footer pill: flips the same switch as the one in the lighting card."""
+        self.pref_follow.set(not self.pref_follow.get())
+        self.on_follow()
+
+    def on_follow(self):
+        """Follow was switched on or off (from the pill or the switch): both show the new state."""
+        if self.pref_follow.get():
+            self._wall_force = self._my_force = True      # take the current colours straight away
+        self.refresh_follow_pill()
+        self.schedule_save()
+
+    def refresh_follow_pill(self):
         a, on = self.accent, self.on_accent
-        if self.pref_my_follow.get():
-            self.my_pill.configure(fg_color=a, hover_color=a, text_color=on, image=icon("palette-swatch", on, 16))
+        if self.pref_follow.get():
+            text = "Following Material You" if self.follow_source == "material" else "Following wallpaper"
+            self.follow_pill.configure(text=text, fg_color=a, hover_color=a, text_color=on,
+                                       image=icon("palette-swatch", on, 16))
         else:
-            self.my_pill.configure(fg_color=T.FIELD, hover_color=T.FIELD_HOVER, text_color=T.TEXT_SEC,
-                                   image=icon("palette-swatch", T.TEXT_DIM, 16))
+            self.follow_pill.configure(text="Follow colours", fg_color=T.FIELD, hover_color=T.FIELD_HOVER,
+                                       text_color=T.TEXT_SEC, image=icon("palette-swatch", T.TEXT_DIM, 16))
 
     def material_follow_loop(self):
         """With the Material You pill on: when the desktop accent changes (it follows the wallpaper a moment after it
         changes), fade the keyboard to it. Reading the colour file is cheap, so this runs on the UI thread."""
-        if self.pref_my_follow.get():
+        if self.pref_follow.get() and self.follow_source == "material":
             color = attention.material_you_color()
             force, self._my_force = self._my_force, False
             if color and (force or (self._my_seen is not None and color != self._my_seen)):
@@ -701,15 +718,10 @@ class LegionApp(ctk.CTk):
                 self._my_seen = color
         self.after(3000, self.material_follow_loop)
 
-    def on_wall_follow(self):
-        self.schedule_save()
-        if self.pref_wall_follow.get():
-            self._wall_force = True      # take the current wallpaper's colours straight away
-
     def wall_follow_loop(self):
         """With "Follow the wallpaper" on: when the wallpaper changes, work out its colours on a background thread (asking
         Plasma and reading the image can take a moment) and fade the keyboard to them."""
-        if self.pref_wall_follow.get() and not self.pref_my_follow.get() and not self._wall_busy:
+        if self.pref_follow.get() and self.follow_source == "wallpaper" and not self._wall_busy:
             self._wall_busy = True
             mode, force = self.wall_mode, self._wall_force
             self._wall_force = False
@@ -1212,8 +1224,9 @@ class LegionApp(ctk.CTk):
             "pref_batt_full": self.thresholds[2], "attention_flash": self.pref_attention.get(),
             "attention_color": self.attention_color, "attention_material_you": self.pref_attention_my.get(),
             "logo_follow_system": self.pref_logo_follow.get(),
-            "wallpaper_follow": self.pref_wall_follow.get(), "wallpaper_fade": self.pref_wall_fade.get(),
-            "wallpaper_mode": self.wall_mode, "material_follow": self.pref_my_follow.get(),
+            "wallpaper_fade": self.pref_wall_fade.get(),
+            "wallpaper_mode": self.wall_mode, "colour_follow": self.pref_follow.get(),
+            "colour_source": self.follow_source,
             "profiles": self.profiles})
         try:
             cfg.save(self.conf)

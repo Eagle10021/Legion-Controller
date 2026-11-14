@@ -28,7 +28,8 @@ DEFAULTS = {
     "attention_color": "ffb000",
     "attention_material_you": False,
     "logo_follow_system": True,   # the logo takes the desktop accent colour instead of the theme's
-    "wallpaper_follow": False,     # keyboard colours change by themselves when the wallpaper does
+    "colour_follow": False,        # keep the keyboard on the wallpaper / Material You colours as they change
+    "colour_source": "wallpaper",  # what Follow keeps it on: "wallpaper" (see wallpaper_mode) or "material"
     "wallpaper_fade": True,        # ... one zone at a time, in a random order, instead of all at once
     "wallpaper_mode": "palette",   # "single", "palette" or "complement": what the last wallpaper choice was
     "profiles": {"Default": dict(DEFAULT_PROFILE)},
@@ -76,6 +77,11 @@ def load(app_dir):
 
     merged = json.loads(json.dumps(DEFAULTS))
     merged.update({k: v for k, v in data.items() if k in DEFAULTS and k not in ("home_assistant", "phone")})
+    if "colour_follow" not in data and (data.get("wallpaper_follow") or data.get("material_follow")):
+        # older versions kept two switches (follow the wallpaper, follow Material You): they are one now
+        merged["colour_follow"] = True
+        if data.get("material_follow") and not data.get("wallpaper_follow"):
+            merged["colour_source"] = "material"
     merged["home_assistant"].update(data.get("home_assistant", {}))
     merged["phone"].update(data.get("phone", {}))
     # The old app padded history with "#333333" placeholders
