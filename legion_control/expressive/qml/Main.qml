@@ -1,0 +1,295 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Templates as T
+
+Window {
+    id: window
+
+    property int page: 0
+    readonly property var pages: [
+        {label: "Lighting", icon: "keyboard-variant", file: "LightingPage.qml"},
+        {label: "Power", icon: "battery-heart-variant", file: "PowerPage.qml"},
+        {label: "Settings", icon: "cog", file: "SettingsPage.qml"},
+        {label: "System", icon: "information-outline", file: "SystemPage.qml"}]
+
+    width: 1180
+    height: Math.min(960, Screen.desktopAvailableHeight - 40)
+    minimumWidth: 940
+    minimumHeight: 620
+    title: "Legion Control"
+    color: md.surface
+    visible: false
+    onClosing: close => { close.accepted = false; api.hideToTray() }
+
+    function show_page(index) {
+        if (index !== page) {
+            page = index
+            scroller.contentY = 0
+            arrive.restart()
+        }
+    }
+
+    MouseArea {   // a click on empty space ends text editing
+        anchors.fill: parent
+        onClicked: window.contentItem.forceActiveFocus()
+    }
+
+    // ------------------------------------------------------------------ top bar
+    RowLayout {
+        id: header
+        anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 18; rightMargin: 20 }
+        height: 84
+        spacing: 14
+
+        MorphShape {
+            Layout.preferredWidth: 56
+            Layout.preferredHeight: 56
+            lobes: 9
+            color: md.primaryContainer
+            Image {
+                anchors.centerIn: parent
+                width: 38
+                height: 38
+                source: app.logo
+                mipmap: true
+            }
+        }
+        ColumnLayout {
+            Layout.fillWidth: false
+            spacing: 0
+            Label {
+                text: "Legion Control"
+                font.pixelSize: 28
+                font.weight: Font.ExtraBold
+            }
+            Label {
+                text: app.device
+                font.pixelSize: 13
+                color: md.surfaceVariantText
+            }
+        }
+        Item { Layout.fillWidth: true }
+        Label { text: "Expressive"; color: md.surfaceVariantText; font.pixelSize: 13 }
+        Toggle {
+            active: true
+            onFlipped: api.useClassicDesign()
+            Accessible.name: "Material 3 Expressive design"
+            Tip { text: "Switch off to restart in the classic design"; shown: parent.hovered }
+        }
+        Dropdown {
+            Layout.leftMargin: 10
+            options: app.themes
+            current: app.theme
+            onPicked: value => api.setTheme(value)
+        }
+        Btn {
+            tone: "surface"
+            glyph: app.mode === "System" ? "theme-light-dark" : app.mode === "Light" ? "weather-sunny"
+                                                                                     : "weather-night"
+            tip: "Appearance: " + app.mode
+            onClicked: api.setMode(app.modes[(app.modes.indexOf(app.mode) + 1) % app.modes.length])
+        }
+    }
+
+    // ------------------------------------------------------------------ navigation rail
+    Column {
+        id: rail
+        anchors { left: parent.left; top: header.bottom; topMargin: 8 }
+        width: 92
+        spacing: 10
+        Repeater {
+            model: window.pages
+            T.AbstractButton {
+                id: item
+                required property var modelData
+                required property int index
+                readonly property bool current: window.page === index
+                width: rail.width
+                height: 62
+                hoverEnabled: true
+                Accessible.name: modelData.label
+                onClicked: window.show_page(index)
+                contentItem: Item {
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: item.current ? 64 : 40
+                        height: 36
+                        radius: item.pressed ? 10 : 18
+                        color: item.current ? md.secondaryContainer
+                             : item.hovered ? md.surfaceContainerHigh : "transparent"
+                        border.width: item.visualFocus ? 3 : 0
+                        border.color: md.tertiary
+                        Behavior on width { SpringAnimation { spring: 4; damping: 0.35; epsilon: 0.2 } }
+                        Icon {
+                            anchors.centerIn: parent
+                            name: item.modelData.icon
+                            size: 23
+                            color: item.current ? md.secondaryContainerText : md.surfaceVariantText
+                        }
+                    }
+                    Label {
+                        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 4 }
+                        text: item.modelData.label
+                        font.pixelSize: 12
+                        font.weight: item.current ? Font.Bold : Font.Medium
+                        color: item.current ? md.surfaceText : md.surfaceVariantText
+                    }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ page
+    Flickable {
+        id: scroller
+        anchors { left: rail.right; right: parent.right; top: header.bottom; bottom: parent.bottom; rightMargin: 20 }
+        clip: true
+        contentWidth: width
+        contentHeight: (loader.item ? loader.item.implicitHeight : 0) + 104
+        boundsBehavior: Flickable.StopAtBounds
+        acceptedButtons: Qt.NoButton   // wheel and touchpad scroll; dragging stays with the controls
+
+        Loader {
+            id: loader
+            width: scroller.width
+            source: window.pages[window.page].file
+        }
+        ParallelAnimation {
+            id: arrive
+            NumberAnimation { target: loader; property: "opacity"; from: 0; to: 1; duration: 200 }
+            NumberAnimation { target: loader; property: "y"; from: 36; to: 0; duration: 380; easing.type: Easing.OutBack }
+        }
+    }
+    Rectangle {   // scroll position
+        visible: scroller.contentHeight > scroller.height
+        anchors { right: parent.right; rightMargin: 7 }
+        y: scroller.y + scroller.visibleArea.yPosition * scroller.height
+        width: 5
+        height: scroller.visibleArea.heightRatio * scroller.height - 8
+        radius: 3
+        color: md.outlineVariant
+    }
+
+    // ------------------------------------------------------------------ floating toolbar
+    Row {
+        id: dock
+        anchors { horizontalCenter: scroller.horizontalCenter; bottom: parent.bottom; bottomMargin: 18 }
+        spacing: 10
+
+        Rectangle {
+            width: tools.implicitWidth + 28
+            height: 64
+            radius: 32
+            color: md.surfaceContainerHighest
+            border.width: 1
+            border.color: md.outlineVariant
+            MouseArea { anchors.fill: parent }
+            Row {
+                id: tools
+                anchors.centerIn: parent
+                spacing: 12
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    leftPadding: 6
+                    text: "Live preview"
+                    font.weight: Font.Medium
+                }
+                Toggle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    active: app.live
+                    onFlipped: value => api.setLive(value)
+                    Accessible.name: "Live preview"
+                    Tip { text: "Send every change to the keyboard straight away"; shown: parent.hovered }
+                }
+                Btn {
+                    tone: "text"
+                    selected: app.follow
+                    glyph: "palette-swatch"
+                    text: !app.follow ? "Follow colours"
+                        : app.followSource === "material" ? "Following Material You" : "Following wallpaper"
+                    tip: "Keep the keyboard on the last wallpaper or Material You colours you chose"
+                    onClicked: api.toggleFollow()
+                }
+                Btn {
+                    tone: "text"
+                    glyph: app.haStatus === "Connected" || app.haStatus === "Off" ? "home-assistant"
+                                                                                  : "alert-circle-outline"
+                    text: app.haStatus === "Off" ? "HA off" : app.haStatus === "Connected" ? "HA connected"
+                        : app.haStatus === "Connecting" ? "HA connecting" : "HA error"
+                    tip: "Home Assistant link (click for settings)"
+                    onClicked: window.show_page(2)
+                }
+            }
+        }
+        Btn {
+            size: 64
+            fontSize: 17
+            tone: "filled"
+            restRadius: 22
+            glyph: "check"
+            text: "Apply"
+            onClicked: api.apply()
+        }
+    }
+
+    // ------------------------------------------------------------------ status message
+    Rectangle {
+        id: snackbar
+        property bool open: false
+        anchors { horizontalCenter: dock.horizontalCenter; bottom: dock.top; bottomMargin: 12 }
+        width: message.implicitWidth + 40
+        height: 44
+        radius: 22
+        color: md.inverseSurface
+        opacity: open && app.status !== "" ? 1 : 0
+        scale: open ? 1 : 0.8
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 160 } }
+        Behavior on scale { SpringAnimation { spring: 4; damping: 0.35 } }
+        Label {
+            id: message
+            anchors.centerIn: parent
+            text: app.status
+            color: md.inverseOnSurface
+            font.weight: Font.Medium
+        }
+        Timer {
+            id: dismiss
+            interval: 3500
+            onTriggered: snackbar.open = false
+        }
+        readonly property int serial: app.statusSerial
+        onSerialChanged: {
+            snackbar.open = true
+            if (app.status.startsWith("Waiting"))
+                dismiss.stop()
+            else
+                dismiss.restart()
+        }
+    }
+
+    // ------------------------------------------------------------------ phone pairing
+    Sheet {
+        id: pairing
+        title: "Connect a phone?"
+        closePolicy: T.Popup.NoAutoClose
+        visible: app.pairingCode !== ""
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: app.pairingPhone + " wants to connect. Allow it only if the phone shows this code:"
+        }
+        Label {
+            Layout.alignment: Qt.AlignHCenter
+            text: app.pairingCode.slice(0, 3) + " " + app.pairingCode.slice(3)
+            font.pixelSize: 44
+            font.weight: Font.ExtraBold
+            color: md.primary
+        }
+        RowLayout {
+            Layout.alignment: Qt.AlignRight
+            Btn { tone: "text"; text: "Deny"; onClicked: api.answerPairing(app.pairingCode, false) }
+            Btn { tone: "filled"; text: "Allow"; onClicked: api.answerPairing(app.pairingCode, true) }
+        }
+    }
+}

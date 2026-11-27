@@ -59,4 +59,13 @@ CODEPOINTS = {
     "wallpaper": 0xF0E09,
     "palette-swatch": 0xF08B5,
     "invert-colors": 0xF0301,
+    "theme-light-dark": 0xF050E,
+    "weather-sunny": 0xF0599,
+    "monitor": 0xF0379,
+    "content-copy": 0xF018F,
+    "refresh": 0xF0450,
+    "chevron-down": 0xF0140,
+    "eye": 0xF0208,
+    "eye-off": 0xF0209,
+    "cellphone": 0xF011C,
 }

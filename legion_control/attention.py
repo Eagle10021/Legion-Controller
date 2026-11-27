@@ -60,6 +60,18 @@ class AttentionTracker:
 
 def material_you_color():
     """The desktop accent as a vivid 'rrggbb' for the keyboard, or None if KDE's colours can't be read."""
+    value = _accent_setting()
+    return _vivid(value) if value else None
+
+
+def desktop_accent():
+    """The desktop accent exactly as KDE stores it, as 'rrggbb', or None if it can't be read."""
+    rgb = _parse(_accent_setting() or "")
+    return "".join(f"{c:02x}" for c in rgb) if rgb else None
+
+
+def _accent_setting():
+    """The raw accent value from kdeglobals ("r,g,b" or "#rrggbb"), or None."""
     path = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "kdeglobals")
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -73,21 +85,29 @@ def material_you_color():
         if line.startswith("["):
             return None
         if line.startswith("DecorationFocus="):
-            return _vivid(line.partition("=")[2])
+            return line.partition("=")[2]
     return None
 
 
-def _vivid(value):
-    """Material You accents are pastel, which RGB keys show as near white: keep the hue, raise the saturation."""
+def _parse(value):
+    """(r, g, b) from "r,g,b" or "#rrggbb", or None."""
     value = value.strip().lstrip("#")
     try:
         if "," in value:
             rgb = [int(part) for part in value.split(",")[:3]]
         else:
             rgb = [int(value[i:i + 2], 16) for i in range(0, 6, 2)]
-        hue, sat, _ = colorsys.rgb_to_hsv(*(max(0, min(255, c)) / 255 for c in rgb))
-    except (ValueError, TypeError):
+    except ValueError:
         return None
+    return tuple(max(0, min(255, c)) for c in rgb) if len(rgb) == 3 else None
+
+
+def _vivid(value):
+    """Material You accents are pastel, which RGB keys show as near white: keep the hue, raise the saturation."""
+    rgb = _parse(value)
+    if rgb is None:
+        return None
+    hue, sat, _ = colorsys.rgb_to_hsv(*(c / 255 for c in rgb))
     if sat < 0.08:  # grey has no hue to keep
         return "ffffff"
     return "".join(f"{round(c * 255):02x}" for c in colorsys.hsv_to_rgb(hue, max(sat, 0.9), 1.0))

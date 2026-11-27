@@ -15,6 +15,9 @@ DEFAULT_PROFILE = {"effect": "static", "brightness": "Low", "speed": 2, "wave_di
                    "colors": ["39c5bb"] * 4}
 
 DEFAULTS = {
+    "design": "classic",                  # "classic" or "expressive" (Material 3 Expressive)
+    "expressive_theme": "Material You",   # the Expressive design's colour source: "Material You" or a theme name
+    "expressive_mode": "System",          # "System", "Light" or "Dark" (Expressive design only)
     "theme": "Miku",
     "live_preview": True,
     "current_profile": "Default",

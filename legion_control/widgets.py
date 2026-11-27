@@ -8,15 +8,8 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageTk
 
 from . import themes as T
 from .assets.mdi_codepoints import CODEPOINTS
-
-
-def hex_to_rgb(hex_val):
-    hex_val = hex_val.lstrip("#")
-    return tuple(int(hex_val[i:i + 2], 16) for i in (0, 2, 4))
-
-
-def rgb_to_hex(rgb):
-    return "{:02x}{:02x}{:02x}".format(*(max(0, min(255, int(c))) for c in rgb))
+from .keyboard_layout import BODY, KEY_ZONES, KEYS, LAYOUT_H, LAYOUT_W, ZONE_BANDS
+from .util import hex_to_rgb, rgb_to_hex
 
 
 class ToolTip:
@@ -69,17 +62,6 @@ def icon_image(name, color, size):
     return img
 
 
-def battery_icon_name(capacity, charging):
-    """mdi battery glyph for a level, e.g. battery-70 or battery-charging-80."""
-    if charging:
-        return "battery-charging-" + str(min((20, 50, 80, 100), key=lambda v: abs(v - capacity)))
-    if capacity >= 95:
-        return "battery"
-    if capacity < 5:
-        return "battery-outline"
-    return f"battery-{max(10, min(90, round(capacity / 10) * 10))}"
-
-
 class Segmented(ctk.CTkFrame):
     """A row of buttons where one is active, coloured with the theme accent."""
 
@@ -101,72 +83,12 @@ class Segmented(ctk.CTkFrame):
                 b.configure(fg_color="transparent", text_color="#aaa", hover_color="#333")
 
 
-def _legion5_gen6_keys():
-    """
-    Key rectangles (x1, y1, x2, y2) of the Legion 5 Gen 6 (15ACH6H) keyboard, measured from a photo of the part,
-    in a 1400 x 535 layout space. Returns (keys, body_outline_polygon).
-    """
-    keys = []
-
-    def run(x, y1, y2, n, pitch=79.5, w=72):
-        for i in range(n):
-            keys.append((x + i * pitch, y1, x + i * pitch + w, y2))
-
-    def numpad(y1, y2, n=3):
-        for i in range(n):
-            keys.append((1145 + i * 65, y1, 1200 + i * 65, y2))
-
-    fw = (1380 - 19 * 8) / 20  # function row: 20 equal keys, Esc to PgDn
-    for i in range(20):
-        keys.append((10 + i * (fw + 8), 22, 10 + i * (fw + 8) + fw, 62))
-    keys.append((10, 85, 65, 145))                      # `
-    run(72, 85, 145, 12)                                # 1 ... =
-    keys.append((1025, 85, 1135, 145))                  # Backspace
-    numpad(85, 145, 4)                                  # NumLock / * -
-    keys.append((10, 155, 105, 215))                    # Tab
-    run(112, 155, 215, 13)                              # Q ... backslash
-    numpad(155, 215)                                    # 7 8 9
-    keys.append((1340, 155, 1390, 290))                 # numpad + (two rows tall)
-    keys.append((10, 230, 130, 295))                    # CapsLk
-    run(137, 230, 295, 11)                              # A ... '
-    keys.append((1010, 230, 1135, 295))                 # Enter
-    numpad(230, 295)                                    # 4 5 6
-    keys.append((10, 305, 175, 370))                    # Shift
-    run(182, 305, 370, 10)                              # Z ... /
-    keys.append((976, 305, 1135, 370))                  # Shift
-    numpad(305, 370)                                    # 1 2 3
-    keys.append((1340, 305, 1390, 440))                 # numpad Enter (two rows tall)
-    for x1, x2 in ((10, 95), (102, 172), (180, 258), (265, 337), (345, 725), (733, 800), (808, 880)):
-        keys.append((x1, 390, x2, 455))                 # Ctrl Fn Win Alt Space Alt Ctrl
-    keys.append((976, 380, 1046, 440))                  # Up
-    keys.append((1145, 380, 1265, 440))                 # numpad 0 (double wide)
-    keys.append((1275, 380, 1330, 440))                 # numpad .
-    for x1, x2 in ((890, 965), (976, 1046), (1056, 1135)):
-        keys.append((x1, 448, x2, 515))                 # Left Down Right (below the bottom row)
-    body = [(0, 10), (1400, 10), (1400, 462), (1142, 462), (1142, 525), (882, 525), (882, 462), (0, 462)]
-    return keys, body
-
-
-_KEYS, _BODY = _legion5_gen6_keys()
-_LAYOUT_W, _LAYOUT_H = 1400, 535
-# Zones by key centre: the main block in thirds, then the numpad (with Home/End/PgUp/PgDn above it)
-_ZONE_SPLITS = (380, 760, 1140)
-_ZONE_BANDS = ((10, 380), (380, 760), (760, 1140), (1140, 1390))
-
-
-def _zone_of(x):
-    return next((i for i, edge in enumerate(_ZONE_SPLITS) if x < edge), 3)
-
-
-_KEY_ZONES = [_zone_of((k[0] + k[2]) / 2) for k in _KEYS]
-
-
 class KeyboardPreview(tk.Canvas):
     """
     Drawing of the Legion 5 Gen 6 keyboard with each key lit in its zone's colour.
     Re-renders at its real pixel size when resized. on_click(zone) gets 0-3, or -1 when clicking off the keys.
     """
-    ASPECT = _LAYOUT_H / _LAYOUT_W + 0.02
+    ASPECT = LAYOUT_H / LAYOUT_W + 0.02
 
     def __init__(self, master, on_click):
         super().__init__(master, height=160, bg=T.CARD, highlightthickness=0, bd=0, cursor="hand2")
@@ -208,8 +130,8 @@ class KeyboardPreview(tk.Canvas):
         """The drawing as a PIL image of w x h pixels (also records the transform used for clicks)."""
         ss = 2  # supersample
         W, H = w * ss, h * ss
-        scale = min(W / _LAYOUT_W, H / _LAYOUT_H)
-        ox, oy = (W - _LAYOUT_W * scale) / 2, (H - _LAYOUT_H * scale) / 2
+        scale = min(W / LAYOUT_W, H / LAYOUT_H)
+        ox, oy = (W - LAYOUT_W * scale) / 2, (H - LAYOUT_H * scale) / 2
         self._xform = (ox / ss, oy / ss, scale / ss)
 
         def pt(x, y):
@@ -217,11 +139,11 @@ class KeyboardPreview(tk.Canvas):
 
         img = Image.new("RGBA", (W, H), hex_to_rgb(T.CARD) + (255,))
         d = ImageDraw.Draw(img)
-        d.polygon([pt(x, y) for x, y in _BODY], fill=(24, 24, 27, 255), outline=(62, 62, 68, 255))
+        d.polygon([pt(x, y) for x, y in BODY], fill=(24, 24, 27, 255), outline=(62, 62, 68, 255))
         rad = max(2, int(7 * scale))
         lit = [hex_to_rgb(c) for c in self.colors]
         ring = hex_to_rgb(self.accent if self.ring_bright else self.ring_color)
-        for (x1, y1, x2, y2), zone in zip(_KEYS, _KEY_ZONES):
+        for (x1, y1, x2, y2), zone in zip(KEYS, KEY_ZONES):
             a, b = pt(x1, y1), pt(x2, y2)
             rgb = lit[zone]
             on = rgb != (0, 0, 0) and not (self.solo and self.selected not in (-1, zone))
@@ -242,13 +164,13 @@ class KeyboardPreview(tk.Canvas):
         if not self._xform:
             return []
         ox, _oy, sc = self._xform
-        return [(ox + a * sc, ox + b * sc) for a, b in _ZONE_BANDS]
+        return [(ox + a * sc, ox + b * sc) for a, b in ZONE_BANDS]
 
     def _on_click(self, event):
         if self._xform:
             ox, oy, sc = self._xform
             x, y = (event.x - ox) / sc, (event.y - oy) / sc
-            for (x1, y1, x2, y2), zone in zip(_KEYS, _KEY_ZONES):
+            for (x1, y1, x2, y2), zone in zip(KEYS, KEY_ZONES):
                 if x1 - 4 <= x <= x2 + 4 and y1 - 4 <= y <= y2 + 4:  # small margin covers the gaps
                     return self.on_click(zone)
         self.on_click(-1)

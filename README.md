@@ -2,7 +2,21 @@
 
 Keyboard lighting, battery and charging control for Lenovo Legion laptops with a 4-zone RGB keyboard, for Linux. Built and tested on a **Legion 5 15ACH6H (Gen 6)** with KDE Plasma on Wayland; GNOME works too.
 
-![Legion Control](images/preview.png)
+![Legion Control in the Material 3 Expressive design](images/preview.png)
+
+## Two designs
+
+Legion Control has two looks with the same features, settings and profiles. Switch between them with the toggle in the header; the app restarts into the other one and remembers the choice.
+
+| **Material 3 Expressive** (new) | **Classic** (default) |
+| :--- | :--- |
+| Qt Quick window with Material You colours that follow your wallpaper, or one of the themes. Light, dark or following the system. | The original dark CustomTkinter window with theme accents. |
+| Switch it off with the **Expressive** toggle. | Switch to the new one with the **New design** toggle. |
+| ![Expressive design, light](images/expressive-light.png) | ![Classic design](images/classic.png) |
+
+The Expressive design groups everything into four pages (Lighting, Power, Settings and System), with shape-morphing buttons, spring animations, a wavy charging bar and a floating toolbar. It also adds power profile buttons (Quiet, Balanced, Performance) on the Power page.
+
+![Expressive design, Power page](images/expressive-power.png)
 
 ## Features
 
@@ -19,7 +33,7 @@ Keyboard lighting, battery and charging control for Lenovo Legion laptops with a
 * **Charging mode:** Normal, **Conservation** (holds the battery around 60-80 % for a longer life) and **Rapid Charge** where the kernel supports it.
 
 **App**
-* Seven themes: Miku, Teto, Neru, Phrolova, Shorekeeper, Encore and MaoMao.
+* Seven themes: Miku, Teto, Neru, Phrolova, Shorekeeper, Encore and MaoMao. The Expressive design builds a full Material colour scheme from any of them, adds **Piggy Pink** and **Pinky Promise**, and defaults to **Material You** (your desktop's accent colour).
 * Lives in the system tray when closed, so software effects keep running; launching it again brings the window back.
 * Optional **Home Assistant** link (see below).
 
@@ -32,6 +46,22 @@ git clone https://github.com/Eagle10021/Legion-Controller.git
 cd Legion-Controller
 ./run.sh            # first run creates a venv and installs requirements.txt
 ```
+
+### Material 3 Expressive design (optional)
+
+It needs PySide6 (Qt 6.9 or newer) and materialyoucolor. Without them the app runs in the classic design.
+
+```bash
+# Into the app's venv (run ./run.sh once first)
+venv/bin/pip install -r requirements-expressive.txt
+
+# On Arch, PySide6 can come from the repositories instead (the venv sees system packages)
+sudo pacman -S pyside6 && venv/bin/pip install materialyoucolor
+```
+
+Then turn on **New design** in the header. Material You colours are read from KDE (`kdeglobals`); on other desktops the Material You choice uses the default theme's colour, and the named themes work as usual.
+
+`./run.sh --classic` or `./run.sh --expressive` uses that design for one start, whatever is saved. If the new window can't load, the app opens the classic one and says so.
 
 ### USB access (required)
 
@@ -70,7 +100,7 @@ Rapid Charge needs the kernel's `rapid_charge` file or the `acpi_call` module; w
 
 Legion Control can report to [Home Assistant](https://www.home-assistant.io) and take commands from it, so automations (or a voice assistant) can change the keyboard.
 
-1. **In the app:** Settings (gear) → Home Assistant. Enter your HA URL and a long-lived access token (HA: your profile → Security). For commands, also set the address HA should reach this laptop on (a Tailscale IP works well), press **Generate command token**, then **Save & connect**. Changes apply immediately; the pill in the bottom bar shows the connection.
+1. **In the app:** Settings (gear, or the Settings page) → Home Assistant. Enter your HA URL and a long-lived access token (HA: your profile → Security). For commands, also set the address HA should reach this laptop on (a Tailscale IP works well), press **Generate command token**, then **Save & connect**. Changes apply immediately; the button in the bottom bar shows the connection.
 2. **In Home Assistant:** copy [`examples/home-assistant/legion_control.yaml`](examples/home-assistant/legion_control.yaml) into `config/packages/`, put the laptop's address in it, and add the command token to `secrets.yaml`. The file explains each step.
 
 The app then keeps three entities up to date: `sensor.legion_battery` (% with charge mode, wattage, condition), `sensor.legion_keyboard` (effect, colours, brightness, profile) and `sensor.legion_power_profile`. The example package adds scripts for one colour, a colour per zone, effect, brightness, speed, lighting profile, **charging mode** and **power profile**; their descriptions are written so an Assist/LLM agent picks the right one (and can combine several in one request). Charging mode and power profile need the udev rule above, or the laptop shows a password prompt.
@@ -101,25 +131,32 @@ To switch local AI engines from the phone, add `ai_engines` to the `phone` secti
 | Path | What's in it |
 | :--- | :--- |
 | `Legion_KBLight.py` | Launcher (kept under the old name so existing shortcuts work) |
-| `legion_control/app.py` | The window: layout, events, loops, dialogs |
+| `legion_control/controller.py` | Everything the app does, shared by both designs: lighting, loops, profiles, links, settings |
+| `legion_control/app.py` | The classic window: layout, events and dialogs |
+| `legion_control/expressive/` | The Material 3 Expressive design: `app.py` (host and tray), `scheme.py` (Material colours), `qml/` (pages and components) |
+| `legion_control/launch.py` | Chooses the design and restarts into the other one |
 | `legion_control/hardware.py` | USB packets for the ITE 8295 lighting chip; charging mode through `ideapad_acpi` |
 | `legion_control/effects.py` | Software effects, frame by frame |
 | `legion_control/battery.py` | Battery readings from `/sys/class/power_supply` |
-| `legion_control/widgets.py` | Keyboard drawing, colour picker, icons |
+| `legion_control/widgets.py` | Classic design's keyboard drawing, colour picker and icons |
+| `legion_control/keyboard_layout.py` | Key positions and zones of the keyboard drawing |
 | `legion_control/themes.py` | Themes and colour presets: one line each |
 | `legion_control/ha_link.py` | Home Assistant push and command server |
 | `legion_control/settings.py` | Config file, defaults and migration |
-| `legion_control/assets/` | Icon font (a subset of Material Design Icons) |
+| `legion_control/assets/` | Icon font (a subset of Material Design Icons) and the Expressive design's text font |
 | `tools/make_icon_font.py` | Rebuilds the icon font: `python3 tools/make_icon_font.py new-icon-name` |
+| `tools/make_ui_font.py` | Rebuilds the text font |
 | `examples/home-assistant/` | Home Assistant package |
 | `extras/` | Optional udev rule for password-free charging mode and power profile changes |
 | `l5p-kbl/` | Reference implementation the USB code is based on |
 
-**Other models:** the keyboard drawing in `widgets.py` (`_legion5_gen6_keys`) is measured from the Legion 5 Gen 6 keyboard. The lighting works on any 4-zone Legion with the same controller; if your layout differs, the key rectangles and `_ZONE_SPLITS` are the only things to change.
+**Other models:** the keyboard drawing in `keyboard_layout.py` (`_legion5_gen6_keys`) is measured from the Legion 5 Gen 6 keyboard. The lighting works on any 4-zone Legion with the same controller; if your layout differs, the key rectangles and `_ZONE_SPLITS` are the only things to change.
 
 ## Credits
 
 * USB protocol from the [l5p-kbl](https://github.com/imShara/l5p-kbl) reverse-engineering work by Shara and Drakanio.
+* Expressive design text: [Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex), subset and renamed "Legion Sans" (SIL Open Font License, see `legion_control/assets/LegionSans-OFL.txt`).
+* Material colour schemes: [materialyoucolor](https://github.com/T-Dynamos/materialyoucolor-python).
 * Icons: [Material Design Icons](https://pictogrammers.com/library/mdi/) by Pictogrammers (Pictogrammers Free License, see `legion_control/assets/MDI-LICENSE.txt`).
 * App logo: original artwork, `images/logo.svg` (editable; `images/logo.png` is the PNG). The app redraws it in the desktop accent colour (`legion_control/logo.py`). Not affiliated with or endorsed by Lenovo; "Legion" is a Lenovo trademark used only to name the supported laptops.
 

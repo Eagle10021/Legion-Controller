@@ -1,0 +1,3 @@
+# Only for the Material 3 Expressive design; the classic design works without these.
+PySide6>=6.9
+materialyoucolor>=3.0
