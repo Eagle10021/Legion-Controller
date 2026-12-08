@@ -32,9 +32,12 @@ Window {
         }
     }
 
-    MouseArea {   // a click on empty space ends text editing
+    MouseArea {   // a click on empty space anywhere ends text editing and stops editing a single zone
         anchors.fill: parent
-        onClicked: window.contentItem.forceActiveFocus()
+        onClicked: {
+            window.contentItem.forceActiveFocus()
+            api.selectZone(-1)
+        }
     }
 
     // ------------------------------------------------------------------ top bar

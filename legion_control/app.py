@@ -119,12 +119,33 @@ class LegionApp(Controller, ctk.CTk):
             self.label(row, label, 13, color=T.TEXT).pack(side="left")
             self.label(row, value, 15, "bold", self.accent).pack(side="right")
 
+    # Widgets whose clicks keep the selected zone: controls, the colour picker and the keyboard drawing itself
+    KEEPS_ZONE = (ctk.CTkButton, ctk.CTkEntry, ctk.CTkSlider, ctk.CTkSwitch, ctk.CTkOptionMenu, ctk.CTkComboBox,
+                  ctk.CTkSegmentedButton, ctk.CTkCheckBox, ctk.CTkRadioButton, ctk.CTkScrollbar, ctk.CTkTextbox,
+                  Segmented, ColorPicker, KeyboardPreview)
+
+    def on_click_anywhere(self, event):
+        """A click anywhere else in the main window stops editing a single zone (edits go to all four again)."""
+        widget = event.widget
+        if self.selected == -1 or isinstance(widget, str):
+            return
+        try:
+            if widget.winfo_toplevel() is not self:
+                return
+        except Exception:
+            return
+        while widget is not None:
+            if isinstance(widget, self.KEEPS_ZONE):
+                return
+            widget = getattr(widget, "master", None)
+        self.select_zone(-1)
+
     def build_ui(self):
         self.bind_all("<KeyPress>", self.on_konami_key, add="+")
+        self.bind_all("<Button-1>", self.on_click_anywhere, add="+")
         self.accent_lines, self.accent_icons = [], []
         root = ctk.CTkFrame(self, fg_color=T.BG, corner_radius=14, border_width=1, border_color="#222")
         root.pack(fill="both", expand=True, padx=8, pady=8)
-        root.bind("<Button-1>", lambda e: self.select_zone(-1), add="+")
 
         # Header
         header = ctk.CTkFrame(root, fg_color="transparent")
@@ -180,7 +201,6 @@ class LegionApp(Controller, ctk.CTk):
         body.pack(fill="both", expand=True, padx=14)
         body.grid_columnconfigure(0, weight=2, uniform="cols", minsize=330)
         body.grid_columnconfigure(1, weight=3, uniform="cols", minsize=480)
-        body.bind("<Button-1>", lambda e: self.select_zone(-1), add="+")
         left = ctk.CTkFrame(body, fg_color="transparent")
         left.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
         right = ctk.CTkFrame(body, fg_color="transparent")
@@ -528,7 +548,6 @@ class LegionApp(Controller, ctk.CTk):
     def build_lighting(self, parent):
         card, body = self.card(parent, "LIGHTING", "keyboard-variant")
         card.pack(fill="x", pady=(0, 12))
-        card.bind("<Button-1>", lambda e: self.select_zone(-1), add="+")
 
         self.effect_btns = {}
         for group, effects in (("Hardware", fx.HARDWARE_EFFECTS), ("Software", fx.SOFTWARE_EFFECTS)):
