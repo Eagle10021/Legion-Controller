@@ -10,6 +10,6 @@ ACTION=="add|bind", SUBSYSTEM=="platform", DRIVER=="ideapad_acpi", \
 ACTION=="add|change", SUBSYSTEM=="power_supply", KERNEL=="BAT*", ATTR{charge_types}=="*", \
   RUN+="/bin/sh -c 'for f in /sys%p/charge_types /sys%p/charge_control_end_threshold; do [ -e $$f ] && chgrp power $$f && chmod g+w $$f; done'"
 # LenovoLegionLinux module (legion_laptop), when installed: touchpad, Windows key, display overdrive, fans at full
-# speed and Hybrid mode (gsync, applies after a restart)
+# speed, Hybrid mode (gsync, applies after a restart) and the power profile it registers
 ACTION=="add|bind", SUBSYSTEM=="platform", DRIVER=="legion", \
-  RUN+="/bin/sh -c 'for f in /sys%p/touchpad /sys%p/winkey /sys%p/overdrive /sys%p/fan_fullspeed /sys%p/gsync; do [ -e $$f ] && chgrp power $$f && chmod g+w $$f; done'"
+  RUN+="/bin/sh -c 'for f in /sys%p/touchpad /sys%p/winkey /sys%p/overdrive /sys%p/fan_fullspeed /sys%p/gsync /sys/firmware/acpi/platform_profile; do [ -e $$f ] && chgrp power $$f && chmod g+w $$f; done'"

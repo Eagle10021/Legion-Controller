@@ -277,9 +277,8 @@ sudo udevadm control --reload-rules && sudo udevadm trigger`)}`);
         }[install.distro];
         steps.push(`<h3>Add the Legion kernel module</h3><p><a href="https://github.com/johnfanv2/LenovoLegionLinux">LenovoLegionLinux</a>
             only loads on <a href="https://github.com/johnfanv2/LenovoLegionLinux#pushpin-supported-models">the models it supports</a>.</p>
-            ${get}<p>Then load it at boot, leaving power modes to the kernel's own driver, and give the Fn keys back
+            ${get}<p>Then load it at boot (it also provides the power modes) and give the Fn keys back
             to the ideapad driver:</p>${code(`echo legion-laptop | sudo tee /etc/modules-load.d/legion-laptop.conf
-echo "options legion_laptop enable_platformprofile=0" | sudo tee /etc/modprobe.d/legion-laptop.conf
 cd ~/.local/share/legion-control/current
 sudo install -m 644 extras/99-legion-control-fnkeys.rules /etc/udev/rules.d/`)}<p>Restart once to load it.</p>`);
     }

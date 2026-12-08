@@ -284,9 +284,10 @@ product_name=82JU
     <details id="help-power-modes">
         <summary>There are no power modes</summary>
         <div><p>Power modes need the kernel's <a href="https://docs.kernel.org/userspace-api/sysfs-platform_profile.html">platform profile</a>
-            (<code>/sys/firmware/acpi/platform_profile</code>). If you load LenovoLegionLinux with
-            <code>enable_platformprofile=0</code> and the ideapad driver doesn't offer one on your model, there is
-            none to switch.</p></div>
+            (<code>/sys/firmware/acpi/platform_profile</code>). LenovoLegionLinux takes over the Lenovo
+            gamezone interface the kernel's own driver uses, so if you load it with <code>enable_platformprofile=0</code>
+            nothing provides one. Remove that option (<code>sudo rm /etc/modprobe.d/legion-laptop.conf</code>) and
+            restart.</p></div>
     </details>
     <details id="help-fn-keys">
         <summary>The favourites key (Fn+F9) stopped working after installing the module</summary>

@@ -152,12 +152,13 @@ These create a `.desktop` file pointing at this folder; run them again if you mo
 
 ### LenovoLegionLinux module (optional)
 
-The touchpad and Windows key switches, display overdrive, fans at full speed (hidden on models where it does nothing, such as the 15ACH6H), Hybrid mode and the embedded controller's temperature and fan readings come from the [LenovoLegionLinux](https://github.com/johnfanv2/LenovoLegionLinux) kernel module (`legion_laptop`). It only loads on the Legion models it supports ([list](https://github.com/johnfanv2/LenovoLegionLinux#pushpin-supported-models)). Install it through DKMS: on Arch from the AUR as [`lenovolegionlinux-dkms-git`](https://aur.archlinux.org/packages/lenovolegionlinux-dkms-git) (for example `yay -S lenovolegionlinux-dkms-git`), elsewhere by following [its install guide](https://github.com/johnfanv2/LenovoLegionLinux#package-installation). Then load it at boot with `enable_platformprofile=0` so power modes stay with the kernel's own driver:
+The touchpad and Windows key switches, display overdrive, fans at full speed (hidden on models where it does nothing, such as the 15ACH6H), Hybrid mode and the embedded controller's temperature and fan readings come from the [LenovoLegionLinux](https://github.com/johnfanv2/LenovoLegionLinux) kernel module (`legion_laptop`). It only loads on the Legion models it supports ([list](https://github.com/johnfanv2/LenovoLegionLinux#pushpin-supported-models)). Install it through DKMS: on Arch from the AUR as [`lenovolegionlinux-dkms-git`](https://aur.archlinux.org/packages/lenovolegionlinux-dkms-git) (for example `yay -S lenovolegionlinux-dkms-git`), elsewhere by following [its install guide](https://github.com/johnfanv2/LenovoLegionLinux#package-installation). Then load it at boot:
 
 ```bash
 echo legion-laptop | sudo tee /etc/modules-load.d/legion-laptop.conf
-echo "options legion_laptop enable_platformprofile=0" | sudo tee /etc/modprobe.d/legion-laptop.conf
 ```
+
+Keep its power-mode support on (don't set `enable_platformprofile=0`): the module's WMI driver takes over the Lenovo "gamezone" interface that the kernel's own `lenovo_wmi_gamezone` driver would use, so with the option off nothing offers power modes and they disappear from the app.
 
 Without it, those items are simply not shown.
 
