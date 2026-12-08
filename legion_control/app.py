@@ -13,6 +13,7 @@ from . import automations as auto
 from . import effects as fx
 from . import launch
 from . import logo as logo_art
+from . import keyboard_report as kr
 from . import sysinfo
 from . import themes as T
 from .controller import CHARGE_MODES, PROFILE_NAMES, Controller
@@ -1101,8 +1102,104 @@ class LegionApp(Controller, ctk.CTk):
 
         top.after(5000, refresh)
         self.load_system_info(render, lambda: top.winfo_exists() and status.configure(text=""))
-        ctk.CTkButton(top, text="Close", width=120, height=32, fg_color=T.FIELD, hover_color=T.FIELD_HOVER,
-                      command=top.destroy).pack(pady=16)
+        buttons = ctk.CTkFrame(top, fg_color="transparent")
+        buttons.pack(pady=16)
+        ctk.CTkButton(buttons, text="Report something...", width=160, height=32, fg_color=self.accent,
+                      command=lambda: (top.destroy(), self.show_report())).pack(side="left", padx=6)
+        ctk.CTkButton(buttons, text="Close", width=120, height=32, fg_color=T.FIELD, hover_color=T.FIELD_HOVER,
+                      command=top.destroy).pack(side="left", padx=6)
+
+    # ------------------------------------------------------------------ reports
+    def show_report(self):
+        """What to report; a per-key keyboard report asks permission, then names the keys one by one."""
+        top = self.dialog("Report", "560x470")
+        body = ctk.CTkFrame(top, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=28, pady=20)
+
+        def clear():
+            for w in body.winfo_children():
+                w.destroy()
+
+        def text(t, size=12, color="#cccccc", bold=False):
+            self.label(body, t, size, "bold" if bold else "normal", color, anchor="w", justify="left",
+                       wraplength=490).pack(fill="x", pady=(0, 10))
+
+        def button(parent, label, command, primary=False):
+            return ctk.CTkButton(parent, text=label, height=34, command=command,
+                                 fg_color=self.accent if primary else T.FIELD, hover_color=None if primary else T.FIELD_HOVER)
+
+        def choose():
+            clear()
+            text("WHAT WOULD YOU LIKE TO REPORT?", 15, T.TEXT, True)
+            text("Reports go to the project's GitHub page; nothing is sent until you submit it there.")
+            button(body, "A problem (opens GitHub with this laptop's details filled in)",
+                   lambda: (self.report_issue("problem"), top.destroy())).pack(fill="x", pady=4)
+            button(body, "An idea", lambda: (self.report_issue("idea"), top.destroy())).pack(fill="x", pady=4)
+            per_key = button(body, "My per-key keyboard (to help add per-key colours)", permission)
+            per_key.pack(fill="x", pady=4)
+            if self.lighting_kind != "spectrum":
+                per_key.configure(state="disabled", text=f"My per-key keyboard (this one is: {self.model['lighting_label']})")
+
+        def permission():
+            clear()
+            text("PER-KEY KEYBOARD REPORT", 15, T.TEXT, True)
+            text("With your permission, Legion Control will:\n"
+                 "• read your laptop's model and what the keyboard chip reports (its key grid and saved effects)\n"
+                 "• then light one key at a time in white so you can type what is printed on it; your lighting is put "
+                 "back afterwards, and you can stop at any time and carry on later\n"
+                 "• save it to ~/legion-keyboard-report.json and copy it, ready to paste into the GitHub form\n\n"
+                 "No user name, host name or anything personal is included, and nothing is sent until you submit the form.")
+            row = ctk.CTkFrame(body, fg_color="transparent")
+            row.pack(fill="x", pady=8)
+            button(row, "Cancel", top.destroy).pack(side="left")
+            button(row, "Allow and start", lambda: show(self.report_start(True)), True).pack(side="right")
+            button(row, "Only read", lambda: show(self.report_start(False))).pack(side="right", padx=8)
+
+        def show(state):
+            clear()
+            if state["step"] == "naming":
+                text("WHICH KEY IS WHITE?", 15, T.TEXT, True)
+                text("One light on the keyboard is white and the rest are dim blue. Type what is printed on the white "
+                     "key (Esc, F1, A, Space, Numpad 7 ...) and press Enter. Skip it if nothing is lit.")
+                text(f"Light {state['index']} of {state['total']}  (code {state['code']})", 12, self.accent, True)
+                entry = ctk.CTkEntry(body, height=36)
+                entry.pack(fill="x", pady=(0, 10))
+                entry.focus_set()
+                entry.bind("<Return>", lambda e: show(self.report_answer(entry.get())))
+                row = ctk.CTkFrame(body, fg_color="transparent")
+                row.pack(fill="x")
+                back = button(row, "Back", lambda: show(self.report_back()))
+                back.pack(side="left")
+                if state["index"] <= 1:
+                    back.configure(state="disabled")
+                button(row, "Skip", lambda: show(self.report_answer(""))).pack(side="left", padx=8)
+                button(row, "Finish for now", finish).pack(side="right")
+            else:
+                copy(self.report_finish())
+                text("REPORT READY", 15, T.TEXT, True)
+                text(f"{state['named']} of {state['keys']} lights named. The report is saved to {state['file']} and "
+                     "copied, so you can paste it into the form." if state.get("found") else
+                     "The keyboard chip didn't answer, so only the laptop details were saved. Sending it still helps.")
+                text("Your keyboard lighting is back to normal. Run the report again any time to name the rest.")
+                row = ctk.CTkFrame(body, fg_color="transparent")
+                row.pack(fill="x", pady=8)
+                button(row, "Close", top.destroy).pack(side="left")
+                button(row, "Open the GitHub form", lambda: self.open_url(kr.ISSUE_URL), True).pack(side="right")
+
+        def copy(report_text):
+            self.clipboard_clear()
+            self.clipboard_append(report_text)
+
+        def finish():
+            self.report_finish()
+            show(self.report_state())
+
+        def closing():
+            self.report_finish()                # puts the lighting back if naming was still going
+            top.destroy()
+
+        top.protocol("WM_DELETE_WINDOW", closing)
+        choose()
 
     # ------------------------------------------------------------------ tray & single instance
     def hide_to_tray(self):

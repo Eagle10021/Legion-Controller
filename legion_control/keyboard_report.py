@@ -63,38 +63,110 @@ def read_keyboard(kb, report):
             for _, summary in effects]
 
 
+class Identifier:
+    """
+    Steps through the keyboard's lights one at a time for naming: the current light is white, the rest dim.
+    Used by the terminal (identify) and by the app's Name the keys sheet. stop() puts the keyboard's own
+    lighting back and saves the report.
+    """
+
+    def __init__(self, kb, report):
+        self.kb, self.report = kb, report
+        self.labels = report["spectrum"].setdefault("labels", {})
+        self.codes = [c for row in kb.grid for c in row if c] + kb.extra
+        self.todo = [c for c in self.codes if str(c) not in self.labels]
+        self.i = 0
+        self.profile = kb._profile()
+        self.saved = kb.profile_effects(self.profile)
+        self.show()
+
+    @property
+    def done(self):
+        return self.i >= len(self.todo)
+
+    @property
+    def current(self):
+        return None if self.done else self.todo[self.i]
+
+    def show(self):
+        if not self.done:
+            self.kb.light_keys({self.current: LIT}, DIM)
+
+    def answer(self, text):
+        if self.done:
+            return
+        self.labels[str(self.current)] = text.strip() or "?"
+        save(self.report)
+        self.i += 1
+        self.show()
+
+    def back(self):
+        self.i = max(0, self.i - 1)
+        if self.todo:
+            self.labels.pop(str(self.todo[self.i]), None)
+        self.show()
+
+    def stop(self):
+        try:
+            self.kb.stop_live()
+            self.kb.restore_profile(self.profile, self.saved)     # puts the keyboard's own lighting back
+        finally:
+            save(self.report)
+
+
 def identify(kb, report):
     """Lights each key in turn; the person types the label printed on it."""
-    labels = report["spectrum"].setdefault("labels", {})
-    codes = [c for row in kb.grid for c in row if c] + kb.extra
-    todo = [c for c in codes if str(c) not in labels]
-    print(f"\n{len(todo)} of {len(codes)} lights to go. One key turns white while the rest stay dim blue.")
+    ident = Identifier(kb, report)
+    print(f"\n{len(ident.todo)} of {len(ident.codes)} lights to go. One key turns white while the rest stay dim blue.")
     print("Type what is printed on the white key (Esc, F1, A, Space, Numpad 7 ...), then Enter.")
     print("  Enter alone: nothing lit or can't see it    b: back one    q: stop (progress is kept)\n")
-    profile = kb._profile()
-    saved = kb.profile_effects(profile)
-    i = 0
     try:
-        while i < len(todo):
-            code = todo[i]
-            kb.light_keys({code: LIT}, DIM)
-            answer = input(f"  [{i + 1}/{len(todo)}] key {code:#06x}: ").strip()
+        while not ident.done:
+            answer = input(f"  [{ident.i + 1}/{len(ident.todo)}] key {ident.current:#06x}: ").strip()
             if answer.lower() == "q":
                 break
             if answer.lower() == "b":
-                i = max(0, i - 1)
-                labels.pop(str(todo[i]), None)
-                continue
-            labels[str(code)] = answer or "?"
-            save(report)
-            i += 1
+                ident.back()
+            else:
+                ident.answer(answer)
     except (KeyboardInterrupt, EOFError):
         print()
     finally:
-        kb.stop_live()
-        kb.restore_profile(profile, saved)        # puts the keyboard's own lighting back
-        save(report)
-    print(f"\n{len(labels)} of {len(codes)} lights named. Run again with --identify to carry on.")
+        ident.stop()
+    print(f"\n{len(ident.labels)} of {len(ident.codes)} lights named. Run again with --identify to carry on.")
+
+
+def load_labels():
+    """Key names from an earlier report, so naming carries on where it stopped."""
+    try:
+        with open(REPORT) as f:
+            return json.load(f).get("spectrum", {}).get("labels") or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def build(kb=None):
+    """The read-only report, with earlier key names kept. kb: an open SpectrumController to reuse."""
+    report = base_report()
+    if report["lighting"] == "spectrum":
+        if kb is None:
+            path = next(d["path"] for d in report["ite_devices"] if d["feature_report"] >= model.SPECTRUM_REPORT)
+            kb = SpectrumController(path)
+        if kb.available:
+            read_keyboard(kb, report)
+            labels = load_labels()
+            if labels:
+                report["spectrum"]["labels"] = labels
+    return report
+
+
+def problem_url(info, idea=False):
+    """A new GitHub issue (a problem, or an idea) with the laptop's details filled in."""
+    from urllib.parse import urlencode
+    head = ("**The idea**\n\n\n**Why it would help**\n\n\n" if idea
+            else "**What happened**\n\n\n**What you expected**\n\n\n**Steps to make it happen again**\n\n\n")
+    body = head + "**Laptop**\n" + "\n".join(f"- {k}: {v}" for k, v in info.items())
+    return ISSUE_URL.split("/new")[0] + "/new?" + urlencode({"title": "Idea: " if idea else "", "body": body})
 
 
 def main():
@@ -103,14 +175,6 @@ def main():
     args = parser.parse_args()
 
     report = base_report()
-    if args.identify and os.path.exists(REPORT):          # carry on with earlier answers
-        try:
-            with open(REPORT) as f:
-                labels = json.load(f).get("spectrum", {}).get("labels")
-            if labels:
-                report["spectrum"] = {"labels": labels}
-        except (OSError, ValueError):
-            pass
     m = report["model"]
     print(f"{m['name']} {m['code']} (machine type {m['machine_type']}, BIOS {m['bios']})")
     print(f"Keyboard lighting: {model.KINDS[report['lighting']]}")
@@ -126,7 +190,7 @@ def main():
         if not kb.available:
             print("The per-key chip did not answer; the report below says what was found.")
         else:
-            labels = report.get("spectrum", {}).get("labels")
+            labels = load_labels()
             read_keyboard(kb, report)
             if labels:
                 report["spectrum"]["labels"] = labels

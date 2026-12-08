@@ -42,7 +42,11 @@ How the app got from a single script to what it is today.
 - Lighting, Power, Settings and System pages.
 - A switch in the header moves between the classic and Expressive designs; both share settings and profiles.
 
-## December 7, 2026: Rapid Charge arrives
-- Kernel 7.3 moved the charging modes to the battery's `charge_types`, and the app now uses it.
-- Rapid Charge (Fast) works for the first time, next to Normal and Conservation.
-- New screenshots.
+## December 7, 2026: Legion Toolkit, on Linux
+- **Rapid Charge works for the first time:** kernel 7.3 moved the charging modes to the battery's `charge_types`, and the app follows it (Normal, Conservation and Rapid). Conservation stops at the firmware's own limit, about 60 % on the Gen 6.
+- **Laptop switches like Lenovo Legion Toolkit's:** Always-on USB, Fn Lock, camera, and with the LenovoLegionLinux module the touchpad, Windows key, display overdrive, full-speed fans and Hybrid mode. Refresh rate, resolution, scale, the microphone and turning the screens off too. No GPU overclocking, on purpose.
+- **Automations:** charger plugged in or out, lid opened or closed, a time of day or app start runs a list of steps, in both designs.
+- **A Home page** laid out like Legion Toolkit's dashboard: CPU and GPU sensors (the NVIDIA GPU is left asleep), then the Power, Graphics, Display and Other groups, all editable.
+- **Knows which Legion it is:** model, generation and keyboard are detected (4-zone RGB, per-key RGB or white backlight), and only what the laptop has is shown. A per-key keyboard driver, one udev rule for every Legion lighting chip, and a firmware charge limit on laptops that offer one.
+- **Reports from inside the app:** problems, ideas, and for per-key keyboards a guided report that names each key, after asking permission, to help add per-key colours.
+- New screenshots, a contents list and a setup checklist in the README.

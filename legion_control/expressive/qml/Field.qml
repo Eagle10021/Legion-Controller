@@ -13,6 +13,7 @@ ColumnLayout {
     property bool centred: false
     property alias text: input.text
     signal committed(string text)
+    signal entered(string text)          // Enter only
 
     function take() { input.forceActiveFocus() }
 
@@ -48,6 +49,7 @@ ColumnLayout {
         echoMode: field.secret && !eye.selected ? TextInput.Password : TextInput.Normal
         Accessible.name: field.label
         onEditingFinished: field.committed(text)
+        onAccepted: field.entered(text)
         background: Rectangle {
             radius: 14
             color: md.surfaceContainerHighest

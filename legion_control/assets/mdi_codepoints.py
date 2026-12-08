@@ -93,4 +93,9 @@ CODEPOINTS = {
     "close": 0xF0156,
     "restore": 0xF099B,
     "view-dashboard-outline": 0xF0A1D,
+    "bug-outline": 0xF0A30,
+    "lightbulb-on-outline": 0xF06E9,
+    "send": 0xF048A,
+    "open-in-new": 0xF03CC,
+    "skip-next": 0xF04AD,
 }

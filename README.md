@@ -15,7 +15,7 @@ Keyboard lighting, battery, charging and laptop controls for Lenovo Legion lapto
   5. [LenovoLegionLinux module](#lenovolegionlinux-module-optional) (optional, adds the extra switches and fan sensors)
   6. [App menu entry](#app-menu-entry)
 * [Supported laptops](#supported-laptops) · [Per-key keyboard reports](#have-a-per-key-keyboard-send-in-a-report)
-* [Home Assistant](#home-assistant) · [Phone app](#phone-app) · [Settings and files](#settings-and-files)
+* [Reporting problems and ideas](#reporting-problems-and-ideas) · [Home Assistant](#home-assistant) · [Phone app](#phone-app) · [Settings and files](#settings-and-files)
 * [Project layout](#project-layout) · [Credits](#credits) · [License](#license)
 
 ## Two designs
@@ -53,9 +53,13 @@ The Expressive design groups everything into six pages (Home, Lighting, Power, A
 **Home page** (Expressive design)
 * Laid out like Lenovo Legion Toolkit's dashboard: CPU and GPU sensors, then **Power** (power mode, battery mode, Always-on USB), **Graphics** (Hybrid mode, discrete GPU state), **Display** (refresh rate, resolution, scale, overdrive, screens off) and **Other** (microphone, touchpad, Fn Lock, Windows key). **Edit dashboard** hides, moves and adds items.
 
+![Home page](images/expressive-home.png)
+
 **Automations**
 * Like Legion Toolkit's: when the **charger is plugged in or unplugged**, the **lid opens or closes**, at a **time of day** (chosen days) or when the app starts, run a list of steps: power profile, charging mode, a lighting profile or keyboard off, refresh rate, a laptop switch, or the microphone.
 * Each one can be switched off, run by hand or edited, in both designs (Expressive: the Automations page; classic: Laptop & Display → Automations). They run while the app is open, including from the tray.
+
+![Automations page](images/expressive-automations.png)
 
 **App**
 * Seven themes: Miku, Teto, Neru, Phrolova, Shorekeeper, Encore and MaoMao. The Expressive design builds a full Material colour scheme from any of them, adds **Piggy Pink** and **Pinky Promise**, and defaults to **Material You** (your desktop's accent colour).
@@ -121,7 +125,7 @@ System → Information lists the detected generation, keyboard type and whether 
 
 #### Have a per-key keyboard? Send in a report
 
-Per-key colours (painting single keys) need to know which of the chip's key codes is which key, and that differs between models. If your Legion has a per-key keyboard, please run:
+Per-key colours (painting single keys) need to know which of the chip's key codes is which key, and that differs between models. If your Legion has a per-key keyboard, the easiest way is in the app: **System → Report something → My per-key keyboard** (in the classic design: the information button → **Report something...**). It asks your permission, reads the keyboard, lights one key at a time for you to name, then copies the report and opens the GitHub form. From a terminal instead:
 
 ```bash
 ./keyboard-report.sh              # read-only: model, chip and key grid
@@ -164,6 +168,10 @@ sudo udevadm trigger --subsystem-match=power_supply --action=change
 The rule also covers the LenovoLegionLinux module's switches, so install it after the module (or run the `trigger` lines again).
 
 On newer kernels (7.3, for one) the charging modes are the battery's `charge_types` (`Fast`, `Standard`, `Long_Life`), and all three are shown. Older kernels use `ideapad_acpi`'s `conservation_mode`; there Rapid Charge needs the kernel's `rapid_charge` file or the `acpi_call` module, and without either only Normal and Conservation are shown.
+
+## Reporting problems and ideas
+
+**System → Report something** (classic design: the information button → **Report something...**) opens a GitHub issue for a problem or an idea, with the laptop's model, generation, keyboard type, OS and kernel already filled in, and no user or host name. Per-key keyboards get the [guided keyboard report](#have-a-per-key-keyboard-send-in-a-report).
 
 ## Home Assistant
 

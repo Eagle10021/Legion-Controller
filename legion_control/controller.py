@@ -21,6 +21,7 @@ import random
 import re
 import secrets
 import socket
+import subprocess
 import threading
 import time
 
@@ -37,6 +38,7 @@ from . import themes as T
 from . import wallpaper as wp
 from .desktop import AIEngines
 from .ha_link import HALink
+from . import keyboard_report as kr
 from . import model
 from .hardware import (LedController, PowerController, lighting_controller, platform_profile_choices, read_platform_profile,
                        set_platform_profile)
@@ -63,6 +65,7 @@ class Controller:
 
         # Hardware
         self.model = model.describe()
+        self.report, self.identifier = None, None
         try:
             self.led = lighting_controller(*model.lighting())
         except Exception as e:  # pyusb backend missing etc.
@@ -432,6 +435,8 @@ class Controller:
         if not self.led or not self.led.available:
             self.set_status("Keyboard lighting controller not found")
             return
+        if self.identifier:                      # the keyboard is showing keys to name for a report
+            return
         effect = self.effect
         software = fx.is_software(effect)
         hw_effect = "static" if software else effect
@@ -488,7 +493,7 @@ class Controller:
                 self._flash_color = self.flash_color()
             lit, delay = fx.ATTENTION_PATTERN[self._flash_step % len(fx.ATTENTION_PATTERN)]
             self._flash_step += 1
-            if self.led and self.led.available:
+            if self.led and self.led.available and not self.identifier:
                 color = self._flash_color if lit else "000000"
                 self.led.send_control_string(self.led.build_control_string("static", [color] * 4, 1, 2))
         elif self._flashing:
@@ -1025,6 +1030,74 @@ class Controller:
         self.ha = HALink(new)  # reconnect right away with the new settings
         self.publish_ha(force=True)
         return True
+
+    # ------------------------------------------------------------------ reports (GitHub issues)
+    def report_details(self):
+        """Laptop details for a report: no user or host name."""
+        info = sysinfo.basic_info()
+        m = self.model
+        details = {"Model": f"{m['name']} {m['code']}".strip(), "Generation": m.get("generation") or "unknown",
+                   "Machine type": m["machine_type"], "BIOS": m["bios"], "Keyboard": m["lighting_label"],
+                   "Legion module": "loaded" if m.get("legion_module") else "not installed",
+                   "OS": info.get("OS", ""), "Kernel": info.get("Kernel", ""),
+                   "Design": "Expressive" if self.conf.get("design") == "expressive" else "Classic"}
+        return details
+
+    def open_url(self, url):
+        subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+
+    def report_issue(self, kind):
+        """Opens a new GitHub issue: kind 'problem' or 'idea', with the laptop's details filled in."""
+        self.open_url(kr.problem_url(self.report_details(), idea=kind == "idea"))
+
+    def report_start(self, identify):
+        """The per-key report, after the person agreed. identify: also name the keys one by one."""
+        kb = self.led if self.lighting_kind == "spectrum" else None
+        self.report = kr.build(kb)
+        if identify and kb and "spectrum" in self.report:
+            try:
+                self.identifier = kr.Identifier(kb, self.report)
+            except OSError as e:
+                log.error("Naming keys could not start: %s", e)
+                self.identifier = None
+        kr.save(self.report)
+        return self.report_state()
+
+    def report_state(self):
+        ident = self.identifier
+        spectrum = (self.report or {}).get("spectrum", {})
+        keys = sum(1 for row in spectrum.get("grid", []) for c in row if c) + len(spectrum.get("extra", []))
+        if ident and not ident.done:
+            return {"step": "naming", "index": ident.i + 1, "total": len(ident.todo), "code": f"{ident.current:#06x}",
+                    "named": len(ident.labels), "keys": keys}
+        return {"step": "send", "named": len(spectrum.get("labels", {})), "keys": keys,
+                "found": bool(spectrum), "file": kr.REPORT}
+
+    def report_answer(self, text):
+        if self.identifier:
+            self.identifier.answer(text)
+            if self.identifier.done:
+                self.report_finish()
+        return self.report_state()
+
+    def report_back(self):
+        if self.identifier:
+            self.identifier.back()
+        return self.report_state()
+
+    def report_finish(self):
+        """Ends naming: the keyboard's own lighting, then the app's, come back. Returns the report as text."""
+        if self.identifier:
+            try:
+                self.identifier.stop()
+            except OSError as e:
+                log.error("Putting the keyboard lighting back failed: %s", e)
+            self.identifier = None
+            self.apply_settings()
+        if self.report:
+            kr.save(self.report)
+        return json.dumps(self.report or {}, indent=1)
 
     # ------------------------------------------------------------------ system information
     def live_system_info(self):

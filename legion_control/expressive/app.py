@@ -19,6 +19,7 @@ from .. import sensors as sensor_mod
 from .. import effects as fx
 from .. import keyboard_layout as kb
 from .. import logo as logo_art
+from .. import keyboard_report as kr
 from .. import sysinfo
 from .. import themes as T
 from ..assets.mdi_codepoints import CODEPOINTS
@@ -710,6 +711,36 @@ class Api(QObject):
         self.app.refresh_home_assistant()
         self.app.set_status("Home Assistant settings saved")
         return True
+
+    # reports
+    @Slot(str)
+    def reportIssue(self, kind):
+        self.app.report_issue(kind)
+
+    @Slot(bool, result="QVariant")
+    def reportStart(self, identify):
+        return self.app.report_start(identify)
+
+    @Slot(str, result="QVariant")
+    def reportAnswer(self, text):
+        return self.app.report_answer(text)
+
+    @Slot(result="QVariant")
+    def reportBack(self):
+        return self.app.report_back()
+
+    @Slot(result="QVariant")
+    def reportFinish(self):
+        """Stops naming, copies the report to the clipboard and returns the last state."""
+        from PySide6.QtGui import QGuiApplication
+        QGuiApplication.clipboard().setText(self.app.report_finish())
+        return self.app.report_state()
+
+    @Slot()
+    def reportOpenForm(self):
+        from PySide6.QtGui import QGuiApplication
+        QGuiApplication.clipboard().setText(self.app.report_finish())
+        self.app.open_url(kr.ISSUE_URL)
 
     # system information
     def _render_info(self, info):
