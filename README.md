@@ -47,8 +47,8 @@ The Expressive design groups everything into six pages (Home, Lighting, Power, A
 * **Charging mode:** Normal, **Conservation** (stops charging at the limit your laptop's firmware sets, about 60 % on a Legion 5 Gen 6, for a longer life; where the firmware lets you choose that limit, a **Charge limit** menu appears) and **Rapid Charge** where the kernel supports it.
 
 **Laptop and display** (the switches Lenovo Legion Toolkit has on Windows)
-* **Always-on USB** (charge devices while the laptop sleeps or is off), **Fn Lock** and the **camera**, where the kernel's `ideapad_acpi` offers them.
-* **Microphone** mute, the built-in screen's **refresh rate** (60 / 165 Hz on the 15ACH6H) and **turn off the screens** (KDE Plasma).
+* **Always-on USB** (charge devices while the laptop sleeps or is off) and **Fn Lock**, where the kernel's `ideapad_acpi` offers them. (There is no camera switch: it fought the laptop's own camera key.)
+* **Microphone** mute: the default mic selected at that moment. If that is a virtual mic such as a soundboard's, it is the real mic feeding it, so it always matches the keyboard's mic key. Also the built-in screen's **refresh rate** (60 / 165 Hz on the 15ACH6H) and **turn off the screens** (KDE Plasma).
 
 **Home page** (Expressive design)
 * Laid out like Lenovo Legion Toolkit's dashboard: CPU and GPU sensors, then **Power** (power mode, battery mode, Always-on USB), **Graphics** (Hybrid mode, discrete GPU state), **Display** (refresh rate, resolution, scale, overdrive, screens off) and **Other** (microphone, touchpad, Fn Lock, Windows key). **Edit dashboard** hides, moves and adds items.
@@ -145,7 +145,7 @@ These create a `.desktop` file pointing at this folder; run them again if you mo
 
 ### LenovoLegionLinux module (optional)
 
-The touchpad and Windows key switches, display overdrive, fans at full speed, Hybrid mode and the embedded controller's temperature and fan readings come from the [LenovoLegionLinux](https://github.com/johnfanv2/LenovoLegionLinux) kernel module (`legion_laptop`). It only loads on the Legion models it supports ([list](https://github.com/johnfanv2/LenovoLegionLinux#pushpin-supported-models)). Install it through DKMS: on Arch from the AUR as [`lenovolegionlinux-dkms-git`](https://aur.archlinux.org/packages/lenovolegionlinux-dkms-git) (for example `yay -S lenovolegionlinux-dkms-git`), elsewhere by following [its install guide](https://github.com/johnfanv2/LenovoLegionLinux#package-installation). Then load it at boot with `enable_platformprofile=0` so power modes stay with the kernel's own driver:
+The touchpad and Windows key switches, display overdrive, fans at full speed (hidden on models where it does nothing, such as the 15ACH6H), Hybrid mode and the embedded controller's temperature and fan readings come from the [LenovoLegionLinux](https://github.com/johnfanv2/LenovoLegionLinux) kernel module (`legion_laptop`). It only loads on the Legion models it supports ([list](https://github.com/johnfanv2/LenovoLegionLinux#pushpin-supported-models)). Install it through DKMS: on Arch from the AUR as [`lenovolegionlinux-dkms-git`](https://aur.archlinux.org/packages/lenovolegionlinux-dkms-git) (for example `yay -S lenovolegionlinux-dkms-git`), elsewhere by following [its install guide](https://github.com/johnfanv2/LenovoLegionLinux#package-installation). Then load it at boot with `enable_platformprofile=0` so power modes stay with the kernel's own driver:
 
 ```bash
 echo legion-laptop | sudo tee /etc/modules-load.d/legion-laptop.conf
@@ -163,7 +163,7 @@ sudo udevadm control --reload && sudo modprobe -r legion_laptop && sudo modprobe
 
 ### Charging mode permissions
 
-Conservation, Rapid Charge, the power profile (Fn+Q) and the laptop switches (Always-on USB, Fn Lock, camera) are files under `/sys`, writable only by root, so changing them shows a password prompt (one per change). To skip the prompt, install the optional udev rule, which lets the `power` group write them (check `id -nG`; edit the group in the file if you're not in `power`):
+Conservation, Rapid Charge, the power profile (Fn+Q) and the laptop switches (Always-on USB, Fn Lock) are files under `/sys`, writable only by root, so changing them shows a password prompt (one per change). To skip the prompt, install the optional udev rule, which lets the `power` group write them (check `id -nG`; edit the group in the file if you're not in `power`):
 
 ```bash
 sudo usermod -aG power "$USER"      # if you're not in the power group yet; log out and back in after
@@ -222,7 +222,7 @@ To switch local AI engines from the phone, add `ai_engines` to the `phone` secti
 | `legion_control/hardware.py` | USB packets for the ITE 8295 lighting chip; charging mode through `ideapad_acpi` |
 | `legion_control/effects.py` | Software effects, frame by frame |
 | `legion_control/battery.py` | Battery readings from `/sys/class/power_supply` |
-| `legion_control/devices.py` | Laptop switches (`ideapad_acpi`), refresh rate and screens off (`kscreen-doctor`), microphone (`wpctl`), charger and lid state |
+| `legion_control/devices.py` | Laptop switches (`ideapad_acpi`), refresh rate and screens off (`kscreen-doctor`), microphone (`pactl`, the selected real mic), charger and lid state |
 | `legion_control/automations.py` | Automation triggers, matching and step descriptions |
 | `legion_control/widgets.py` | Classic design's keyboard drawing, colour picker and icons |
 | `legion_control/keyboard_layout.py` | Key positions and zones of the keyboard drawing |

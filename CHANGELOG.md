@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 ### Added
+- **Microphone follows the keyboard key:** the mic switch now mutes the default mic selected at that moment; when that is a virtual mic (such as Soundboard-Mic) it mutes the real mic feeding it. Before, the switch muted the virtual mic while the keyboard key muted the real one, so each undid the other.
+- **Removed the camera switch** (it overrode the laptop's camera key) and **hid "Fans at full speed" on the Legion 5 15ACH6H** (82JU), where the driver's write does nothing.
 - **Fn-key rule** (`extras/99-legion-control-fnkeys.rules`): with the LenovoLegionLinux module installed, Fn keys such as the favourites key on Fn+F9 go to the kernel's ideapad driver again; the module keeps its switches, fans and sensors.
 - **Report something** (System page; classic: the information window): a problem or an idea opens a GitHub issue with the laptop's details filled in; for per-key keyboards, a guided report asks permission, reads the keyboard, lights one key at a time to name it (keyboard lighting pauses and is put back afterwards), then copies the report and opens the form.
 - **Model detection:** the app reads which Legion it is (name, generation, machine type) and which keyboard it has, the way Lenovo Legion Toolkit does: any ITE `048d:c9xx` lighting chip, per-key ("Spectrum") when its HID feature report is 960 bytes, otherwise 4-zone; a white backlight through UPower; or none. System → Information shows the generation, keyboard type and Legion module state.

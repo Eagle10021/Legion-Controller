@@ -19,7 +19,6 @@ TOGGLES = [
     ("usb_charging", "Always-on USB", "usb-port",
      "Charges devices from the USB port marked with a lightning bolt while the laptop sleeps or is off."),
     ("fn_lock", "Fn Lock", "keyboard-outline", "The top row works as F1-F12 without holding Fn."),
-    ("camera_power", "Camera", "camera", "Powers the built-in camera on or off."),
     # LenovoLegionLinux (legion_laptop) module
     ("touchpad", "Touchpad", "gesture-tap", "Turns the touchpad on or off."),
     ("winkey", "Windows key", "microsoft-windows", "Turns the Windows (Meta) key on or off."),
@@ -41,10 +40,24 @@ def _attr_path(name):
     return None
 
 
+# Switches the driver offers but that do nothing on a model (DMI product name).
+# 82JU = Legion 5 15ACH6H: fan_fullspeed needs a custom power mode the driver does not set there.
+UNSUPPORTED = {"82JU": {"fan_fullspeed"}}
+
+
+def _product():
+    try:
+        with open("/sys/class/dmi/id/product_name") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 def available_toggles():
-    """[{key, label, icon, hint}] for the switches this laptop's drivers offer."""
+    """[{key, label, icon, hint}] for the switches this laptop's drivers offer (and that work on it)."""
+    skip = UNSUPPORTED.get(_product(), set())
     return [{"key": key, "label": label, "icon": icon, "hint": hint}
-            for key, label, icon, hint in TOGGLES if _attr_path(key)]
+            for key, label, icon, hint in TOGGLES if key not in skip and _attr_path(key)]
 
 
 def read_toggle(name):
@@ -195,18 +208,63 @@ def screens_off():
 
 
 # ------------------------------------------------------------------ microphone
-def mic_muted():
+# The microphone is the default input selected at that moment. When that is a virtual input (the
+# Soundboard's "Soundboard-Mic"), it is the real mic feeding it, as the Soundboard reports, so muting
+# silences the voice and not the soundboard. Without the Soundboard it falls back to the real input with
+# the highest WirePlumber priority. The keyboard's mic key (tacet-volume-keys) follows the same rule.
+SOUNDBOARD_STATE = "http://127.0.0.1:47170/api/state"
+
+
+def _soundboard_mic():
+    import urllib.request
     try:
-        out = subprocess.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"], capture_output=True, text=True,
-                             timeout=3).stdout
+        with urllib.request.urlopen(SOUNDBOARD_STATE, timeout=1) as r:
+            return (json.load(r).get("graph") or {}).get("mic") or None
+    except (OSError, ValueError):
+        return None
+
+
+def real_mic():
+    """The PulseAudio name of the microphone to mute, or None if there is none."""
+    try:
+        sources = json.loads(subprocess.run(["pactl", "-f", "json", "list", "sources"], capture_output=True,
+                                            text=True, timeout=3).stdout or "[]")
+        default = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True,
+                                 timeout=3).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+    real = [s for s in sources
+            if s.get("properties", {}).get("device.api") and not s.get("name", "").endswith(".monitor")
+            and s.get("properties", {}).get("device.class") != "monitor"]
+    names = {s["name"] for s in real}
+    if default in names:
+        return default
+    if default.startswith("soundboard_"):
+        mic = _soundboard_mic()
+        if mic in names:
+            return mic
+    if not real:
+        return None
+    return max(real, key=lambda s: int(s.get("properties", {}).get("priority.session", 0) or 0))["name"]
+
+
+def mic_muted():
+    name = real_mic()
+    if not name:
+        return None
+    try:
+        out = subprocess.run(["pactl", "get-source-mute", name], capture_output=True, text=True, timeout=3).stdout
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return "[MUTED]" in out if out else None
+    return out.strip().endswith("yes") if out else None
 
 
 def set_mic_muted(muted):
+    name = real_mic()
+    if not name:
+        return False
     try:
-        subprocess.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "1" if muted else "0"], timeout=3)
+        subprocess.run(["pactl", "set-source-mute", name, "1" if muted else "0"], timeout=3)
     except (OSError, subprocess.TimeoutExpired):
         return False
     return mic_muted() == muted

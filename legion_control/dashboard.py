@@ -16,7 +16,7 @@ ITEMS = {
     "dpi_scale": ("Scale", "magnify-plus-outline", "How large everything is drawn on the built-in screen.", "select"),
     "screens_off": ("Turn off the screens", "monitor-off", "They come back when you move the mouse or press a key.",
                     "button"),
-    "microphone": ("Microphone", "microphone", "Mutes or unmutes the default microphone.", "toggle"),
+    "microphone": ("Microphone", "microphone", "Mutes or unmutes the microphone, the same one the keyboard mic key mutes.", "toggle"),
 }
 for _key, _label, _icon, _hint in devices.TOGGLES:
     ITEMS[_key] = (_label, _icon, _hint, "toggle")
