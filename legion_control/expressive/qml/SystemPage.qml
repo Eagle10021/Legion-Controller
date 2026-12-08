@@ -60,7 +60,8 @@ ColumnLayout {
     // ------------------------------------------------------------------ structural support (loaf.py)
     Card {
         title: "Structural support"
-        glyph: "check"
+        glyph: app.structure && (!app.structure.present || (app.structure.checked && !app.structure.ok))
+               ? "alert-circle-outline" : "check"
         lobes: 9
         RowLayout {
             Layout.fillWidth: true
@@ -103,6 +104,8 @@ ColumnLayout {
                            : !app.structure.present || (app.structure.checked && !app.structure.ok) ? md.error : md.surfaceText
                     text: !app.structure ? ""
                           : !app.structure.present ? "Senko_Loaf.png is missing"
+                          : app.structure.checked && !app.structure.ok
+                            ? "Senko_Loaf.png found cracks: this copy differs from the release"
                           : app.structure.fork ? "Senko_Loaf.png is holding up a fork (" + app.structure.repo + ")"
                           : "Senko_Loaf.png is holding the app up"
                 }
