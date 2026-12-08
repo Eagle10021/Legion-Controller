@@ -1,0 +1,6 @@
+# Legion Control: give the Lenovo Fn-key event back to the kernel's ideapad driver.
+# The LenovoLegionLinux module (legion_laptop) also claims this WMI event (8FC0DE0C-...), but only turns Fn+R into a
+# key and drops the rest, such as the favourites (star) key on Fn+F9. ideapad_laptop maps them all. The Legion module
+# keeps everything else (switches, fans, sensors).
+ACTION=="bind", SUBSYSTEM=="wmi", DRIVER=="legion_wmi", KERNEL=="8FC0DE0C-B4E4-43FD-B0F3-8871711C1294*", \
+  RUN+="/bin/sh -c '/usr/bin/modprobe ideapad_laptop; echo %k > /sys/bus/wmi/drivers/legion_wmi/unbind; echo %k > /sys/bus/wmi/drivers/ideapad_wmi/bind'"

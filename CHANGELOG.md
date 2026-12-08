@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 ### Added
+- **Fn-key rule** (`extras/99-legion-control-fnkeys.rules`): with the LenovoLegionLinux module installed, Fn keys such as the favourites key on Fn+F9 go to the kernel's ideapad driver again; the module keeps its switches, fans and sensors.
 - **Report something** (System page; classic: the information window): a problem or an idea opens a GitHub issue with the laptop's details filled in; for per-key keyboards, a guided report asks permission, reads the keyboard, lights one key at a time to name it (keyboard lighting pauses and is put back afterwards), then copies the report and opens the form.
 - **Model detection:** the app reads which Legion it is (name, generation, machine type) and which keyboard it has, the way Lenovo Legion Toolkit does: any ITE `048d:c9xx` lighting chip, per-key ("Spectrum") when its HID feature report is 960 bytes, otherwise 4-zone; a white backlight through UPower; or none. System → Information shows the generation, keyboard type and Legion module state.
 - **Per-key keyboards:** a Spectrum driver over hidraw. Colours, the app's own effects and attention flashes are streamed as live colours; Breath, Wave and Hue use the chip's own effects, written only when they change. Untested on real hardware.

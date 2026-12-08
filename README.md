@@ -82,7 +82,7 @@ The app installs its own Python packages, but not system pieces: those need root
 | :--- | :--- | :--- |
 | [Lighting access](#lighting-access-required) | Keyboard lighting | The keyboard can't be controlled |
 | [Charging and switch permissions](#charging-mode-permissions) | Charging modes, power modes, laptop switches | A password prompt on each change |
-| [LenovoLegionLinux module](#lenovolegionlinux-module-optional) | Touchpad, Windows key, overdrive, full-speed fans, Hybrid mode, fan and EC temperature sensors | Those items are hidden |
+| [LenovoLegionLinux module](#lenovolegionlinux-module-optional) (and its Fn-key rule) | Touchpad, Windows key, overdrive, full-speed fans, Hybrid mode, fan and EC temperature sensors | Those items are hidden |
 | [App menu entry](#app-menu-entry) | Starting from the app menu | Start it with `./run.sh` |
 
 System → Information shows the detected model, keyboard and whether the module is loaded.
@@ -153,6 +153,13 @@ echo "options legion_laptop enable_platformprofile=0" | sudo tee /etc/modprobe.d
 ```
 
 Without it, those items are simply not shown.
+
+The module also takes over the Lenovo Fn-key event from the kernel's ideapad driver, but only passes on Fn+R, so keys like the favourites (star) key on Fn+F9 stop working. This rule gives the keys back to ideapad and leaves everything else to the module:
+
+```bash
+sudo install -m 644 extras/99-legion-control-fnkeys.rules /etc/udev/rules.d/
+sudo udevadm control --reload && sudo modprobe -r legion_laptop && sudo modprobe legion_laptop
+```
 
 ### Charging mode permissions
 
