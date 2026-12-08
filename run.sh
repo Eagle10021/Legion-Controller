@@ -3,8 +3,9 @@
 # Ensure we are in the script's directory
 cd "$(dirname "$0")"
 
-# Name of the virtual environment directory
-VENV_DIR="venv"
+# The virtual environment: the online installer's shared one (LEGION_CONTROL_VENV, set by its launcher),
+# otherwise one next to the script
+VENV_DIR="${LEGION_CONTROL_VENV:-venv}"
 
 # Check if venv exists
 if [ ! -d "$VENV_DIR" ]; then

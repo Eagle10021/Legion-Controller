@@ -9,6 +9,7 @@ Commands (HA -> laptop): an HTTP server on the configured address (meant to be t
                      speed (1-4), profile.   Needs "Authorization: Bearer <command_token>".
 Commands are queued; the UI thread picks them up (Tk must only be touched from its own thread).
 """
+import hmac
 import json
 import logging
 import queue
@@ -102,12 +103,13 @@ class HALink:
                 self.wfile.write(data)
 
             def do_POST(self):
-                if self.headers.get("Authorization") != f"Bearer {link.config['command_token']}":
+                sent = (self.headers.get("Authorization") or "").encode()
+                if not hmac.compare_digest(sent, f"Bearer {link.config['command_token']}".encode()):
                     return self._reply(401, {"error": "unauthorized"})
                 if self.path != "/keyboard":
                     return self._reply(404, {"error": "not found"})
                 try:
-                    length = min(int(self.headers.get("Content-Length", 0)), 4096)
+                    length = max(0, min(int(self.headers.get("Content-Length", 0)), 4096))
                     cmd = json.loads(self.rfile.read(length) or b"{}")
                     if not isinstance(cmd, dict):
                         raise ValueError("expected a JSON object")

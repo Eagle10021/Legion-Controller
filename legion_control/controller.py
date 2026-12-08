@@ -34,6 +34,7 @@ from . import effects as fx
 from . import launch
 from . import settings as cfg
 from . import sysinfo
+from . import updater
 from . import themes as T
 from . import wallpaper as wp
 from .desktop import AIEngines
@@ -109,6 +110,10 @@ class Controller:
         self.attention = attention.AttentionTracker()
         self._flashing = False
         self._flash_step = 0
+        self._show_step = 0                     # the Konami light show owns the keyboard while this is > 0
+        self.stats = dict(cfg.DEFAULTS["stats"], **(self.conf.get("stats") or {}))
+        self.stats["since"] = self.stats["since"] or int(time.time())
+        self._open_since = time.time()
         self.charge_mode = self.power.current_mode()
         self.blink_on = True
         self.sw_step = 0
@@ -150,6 +155,8 @@ class Controller:
         self.after(500, self.phone_loop)
         self.after(300, self.devices_loop)
         self.after(1500, self.automation_loop)
+        self.update_info, self.update_state, self._update_busy = None, "", False
+        self.after(20000, self.update_loop)
         attention.start_service(self.attention)
         self.pref_attention.trace_add("write", lambda *_: self.sync_attention_watcher())
         self.sync_attention_watcher()
@@ -167,6 +174,78 @@ class Controller:
             os.unlink(INSTANCE_SOCKET)
         except OSError:
             pass
+
+    # ------------------------------------------------------------------ updates (see updater.py)
+    def update_loop(self):
+        """Asks GitHub for a newer release shortly after start, then twice a day."""
+        if self.conf["updates"].get("auto_check", True):
+            self.check_for_update()
+        self.after(12 * 3600 * 1000, self.update_loop)
+
+    def can_self_update(self):
+        return updater.managed(self.app_dir)
+
+    def check_for_update(self, manual=False):
+        if self._update_busy:
+            return
+        self._update_busy = True
+
+        def work():
+            release = updater.latest()
+            self.call_soon(lambda: self._update_checked(release, manual))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_checked(self, release, manual):
+        self._update_busy = False
+        self.update_info = release if updater.is_newer(release) else None
+        if manual:
+            self.set_status(f"Version {self.update_info['version']} is available" if self.update_info
+                            else "Legion Control is up to date" if release
+                            else "Couldn't reach GitHub to check for updates")
+        if self.update_info and self.conf["updates"].get("notified") != self.update_info["version"]:
+            # One desktop notification per new version (and one settings write to remember it)
+            self.conf["updates"]["notified"] = self.update_info["version"]
+            self.schedule_save()
+            try:
+                subprocess.Popen(["notify-send", "-a", "Legion Control", "-i", "legion-controller",
+                                  "Update available",
+                                  f"Legion Control {self.update_info['version']} is ready. Open the app to update."],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                pass
+        self.refresh_update()
+
+    def refresh_update(self):
+        """Shows the update state in the window (each design overrides this)."""
+
+    def set_update_state(self, text):
+        self.update_state = text
+        self.refresh_update()
+
+    def install_update(self):
+        """Downloads the new release, switches to it and restarts. Settings and stats are untouched."""
+        if not self.update_info or self._update_busy or not self.can_self_update():
+            return
+        self._update_busy = True
+        release = self.update_info
+
+        def work():
+            try:
+                updater.install(release, progress=lambda t: self.call_soon(lambda: self.set_update_state(t)))
+            except Exception as e:
+                log.exception("Update failed")
+                self.call_soon(lambda: (setattr(self, "_update_busy", False),
+                                        self.set_update_state(f"Update failed: {e}")))
+                return
+            self.call_soon(self._restart_into_update)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _restart_into_update(self):
+        self.set_update_state("Restarting…")
+        self.shutdown()
+        launch.restart(updater.CURRENT)
 
     def switch_design(self, design):
         """Remembers the chosen design and restarts the app in it."""
@@ -456,10 +535,11 @@ class Controller:
         data = self.led.build_control_string(hw_effect, colors, self.speed, 2 if self.brightness == "High" else 1,
                                              self.direction if hw_effect == "wave" else None)
         # An attention flash owns the keyboard; the state set here is sent when the flash ends
-        ok = self._flashing or self.led.send_control_string(data)
+        ok = self._flashing or self._show_step or self.led.send_control_string(data)
         if not ok:
             self.set_status("Couldn't write to the keyboard (see terminal)")
         elif manual:
+            self.stats["lighting_changes"] += 1
             self.set_status("Applied")
             self.schedule_save()
             self.publish_ha()
@@ -816,12 +896,16 @@ class Controller:
     # ------------------------------------------------------------------ automations
     def automation_loop(self):
         if self._watcher is None:
-            self._watcher = auto.Watcher()
+            self._watcher = auto.Watcher(os.path.join(cfg.CONFIG_DIR, "automation-state.json"))
         try:
             for kind, detail in self._watcher.poll():
+                ran = []
                 for rule in list(self.automations):
                     if auto.matches(rule, kind, detail):
                         self.run_automation(rule)
+                        ran.append(rule.get("id"))
+                if kind in ("ac_on", "ac_off"):
+                    self._watcher.applied(detail, ran)
         except Exception:
             log.exception("Automation check failed")
         self.after(2000, self.automation_loop)
@@ -850,6 +934,7 @@ class Controller:
                 slow.append(lambda k=step.get("key"), v=bool(value): devices.set_toggle(k, v))
             elif kind == "mic":
                 slow.append(lambda v=bool(value): devices.set_mic_muted(v))
+        self.stats["automations_run"] += 1
         self.set_status(f"Automation: {auto.describe_trigger(rule.get('trigger') or {})}")
         if slow:
             def work():
@@ -962,11 +1047,70 @@ class Controller:
             "wallpaper_fade": self.pref_wall_fade.get(),
             "wallpaper_mode": self.wall_mode, "colour_follow": self.pref_follow.get(),
             "colour_source": self.follow_source,
-            "profiles": self.profiles})
+            "profiles": self.profiles, "stats": self.stats_snapshot()})
         try:
             cfg.save(self.conf)
         except OSError as e:
             self.set_status(f"Couldn't save settings: {e}")
+
+    # ------------------------------------------------------------------ easter egg (Konami code)
+    KONAMI = ["Up", "Up", "Down", "Down", "Left", "Right", "Left", "Right", "B", "A"]
+
+    def stats_snapshot(self):
+        """The stats with the time open so far added (nothing is written until the settings are saved anyway)."""
+        elapsed = int(time.time() - self._open_since)
+        self.stats["seconds_open"] += elapsed
+        self._open_since += elapsed
+        return dict(self.stats)
+
+    def konami_key(self, key):
+        """Feed key names ('Up', 'B', ...); True when the code has just been completed."""
+        self._konami = (getattr(self, "_konami", []) + [key])[-len(self.KONAMI):]
+        if self._konami == self.KONAMI:
+            self._konami = []
+            return True
+        return False
+
+    def stats_lines(self):
+        """[(label, value)] for the hidden stats page."""
+        s = self.stats_snapshot()
+        hours = s["seconds_open"] / 3600
+        days = max(1, int((time.time() - s["since"]) // 86400))
+        return [("Hours open", f"{hours:.1f}"),
+                ("Days since first start", str(days)),
+                ("Automations run", str(s["automations_run"])),
+                ("Lighting changes", str(s["lighting_changes"])),
+                ("Light shows (you found this)", str(s["light_shows"]))]
+
+    def play_light_show(self):
+        """A few seconds of a rainbow running across the keyboard zones, then the lighting is put back."""
+        if self._show_step or not self.led or not getattr(self.led, "available", False):
+            return
+        self.stats["light_shows"] += 1
+        self._show_step = 1
+        self._light_show_frame()
+
+    def _light_show_frame(self):
+        import colorsys
+        frames = 60
+        if self._show_step > frames or self._flashing:
+            self._show_step = 0
+            self.apply_settings()
+            return
+        t = self._show_step / frames
+        colors = []
+        for zone in range(4):
+            r, g, b = colorsys.hsv_to_rgb((t * 2.5 + zone * 0.12) % 1.0, 1.0, 1.0)
+            colors.append(f"{int(r * 255):02x}{int(g * 255):02x}{int(b * 255):02x}")
+        try:
+            self.led.send_control_string(self.led.build_control_string("static", colors, self.speed, 2, None))
+        except Exception:
+            log.exception("Light show frame failed")
+            self._show_step = 0
+            self.apply_settings()
+            return
+        self._show_step += 1
+        self.after(80, self._light_show_frame)
 
     def logo_color(self):
         """Accent colour for the logo, 'rrggbb': the desktop's (Material You) when that is on and readable, else the theme's."""

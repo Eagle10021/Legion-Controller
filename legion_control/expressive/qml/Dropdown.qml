@@ -71,10 +71,19 @@ Btn {
         Behavior on rotation { NumberAnimation { duration: 200 } }
     }
 
+    // The widest option, so the menu is never narrower than its longest item (items use 14 px Medium text
+    // with size * 0.95 = 34 px of side padding, and the menu has 8 px padding on each side).
+    FontMetrics { id: optionFont; font.pixelSize: 14; font.weight: Font.Medium }
+    readonly property real widestOption: {
+        let w = 0;
+        for (const o of drop.options) w = Math.max(w, optionFont.advanceWidth(o));
+        return Math.ceil(w) + 34 + 16 + 8;
+    }
+
     T.Popup {
         id: menu
         y: drop.height + 6
-        width: Math.max(drop.width, 180)
+        width: Math.max(drop.width, 180, drop.widestOption)
         implicitHeight: Math.min(list.contentHeight + 16, 380)
         padding: 8
         margins: 8

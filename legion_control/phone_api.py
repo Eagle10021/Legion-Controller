@@ -461,7 +461,7 @@ class PhoneAPI:
                 # The body is read before any refusal: closing with it unread resets the connection, and the
                 # client would see a network failure in place of the reply
                 try:
-                    raw = self.rfile.read(min(int(self.headers.get("Content-Length", 0)), MAX_BODY_BYTES))
+                    raw = self.rfile.read(max(0, min(int(self.headers.get("Content-Length", 0)), MAX_BODY_BYTES)))
                 except ValueError:
                     return self._reply(400, {"error": "bad length"})
                 pairing = {"/pair/request": api._request_pairing, "/pair/poll": api._poll_pairing}.get(self.path)

@@ -98,4 +98,6 @@ CODEPOINTS = {
     "send": 0xF048A,
     "open-in-new": 0xF03CC,
     "skip-next": 0xF04AD,
+    "download": 0xF01DA,
+    "update": 0xF06B0,
 }

@@ -1,7 +1,16 @@
 # Changelog
 
-## [Unreleased]
+## [3.1.0] - 2026-12-08
 ### Added
+- **Website** at [legion.01blue.org](https://legion.01blue.org) (`docs/`, GitHub Pages): install steps, features, supported laptops, updates, help and reporting, in the app's colours and font. `tools/build_site.py` copies this changelog into it.
+- **Security:** the updater only accepts plain version numbers and this repo's own HTTPS archive, unpacks with path checks, and shows release notes without images or HTML; the installer checks the same. Laptop switches the model doesn't support are refused from every caller (automations, Home Assistant, phone), not just hidden. The Home Assistant command token is compared in constant time, and negative `Content-Length` values can no longer stall the Home Assistant or phone servers.
+- **Online installer and updates:** `install-online.sh` installs the latest release into `~/.local/share/legion-control` (versioned folders, shared venv, launcher, menu entry, autostart). The app checks GitHub Releases twice a day, shows "Update to x.y" (header and System → Updates; classic: the information window) with one notification per version, and updates and restarts with one click. Settings and stats are untouched; the previous version is kept. Unknown settings keys are now kept on save, so going back a version doesn't drop them.
+- **Chip names on the Home cards:** the CPU/APU card shows a short name (e.g. "Ryzen 7 5800H") and the GPU card the NVIDIA model and its maximum power (e.g. "RTX 3060M · 130W", read once while the GPU is awake and kept in `gpu-info.json`).
+- **Bars at 0 %:** the empty track now spans the full width (it left a gap where the fill would be, and could keep a stale length after a resize).
+- **The logo** is plain (no Expressive shape) and hops when clicked. There may also be something hidden for those who know the old codes.
+- **Home sensor cards line up:** the CPU and GPU cards have the same four rows (use, clocks, temperature, fan) and the same height, with the power draw at the right of each card's header. On AMD APUs the CPU card is "APU", with the whole chip's power (CPU + integrated GPU, from amdgpu's PPT reading) and the integrated GPU's clock and use. While the NVIDIA GPU sleeps its card keeps its rows and shows "Asleep".
+- **Dropdown menus** widen to fit their longest option (the automation trigger menu cut off "When Legion Control starts").
+- **Charger automations catch up at start:** the app remembers which charger state it last ran an automation for (and the rule ids, in `automation-state.json` beside the config). When it starts, or whenever the charger differs from that record, it runs the matching "Charger plugged in" or "Charger unplugged" rules. So shutting down on battery, plugging in and starting up now runs the plugged-in rules; restarting without a change runs nothing.
 - **Microphone follows the keyboard key:** the mic switch now mutes the default mic selected at that moment; when that is a virtual mic (such as Soundboard-Mic) it mutes the real mic feeding it. Before, the switch muted the virtual mic while the keyboard key muted the real one, so each undid the other.
 - **Removed the camera switch** (it overrode the laptop's camera key) and **hid "Fans at full speed" on the Legion 5 15ACH6H** (82JU), where the driver's write does nothing.
 - **Fn-key rule** (`extras/99-legion-control-fnkeys.rules`): with the LenovoLegionLinux module installed, Fn keys such as the favourites key on Fn+F9 go to the kernel's ideapad driver again; the module keeps its switches, fans and sensors.

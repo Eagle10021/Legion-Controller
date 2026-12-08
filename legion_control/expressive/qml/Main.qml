@@ -44,17 +44,38 @@ Window {
         height: 84
         spacing: 14
 
-        MorphShape {
+        // The logo, plain (no Expressive shape). A click gives it a springy hop; the Konami code
+        // (up up down down left right left right B A) spins it, plays a keyboard light show and opens hidden stats.
+        Item {
+            id: logo
             Layout.preferredWidth: 56
             Layout.preferredHeight: 56
-            lobes: 9
-            color: md.primaryContainer
+            property int easter: app.easterSerial || 0
+            onEasterChanged: if (easter > 0) { spin.restart(); stats.open() }
             Image {
+                id: logoImage
                 anchors.centerIn: parent
-                width: 38
-                height: 38
+                width: 50
+                height: 50
                 source: app.logo
                 mipmap: true
+                transformOrigin: Item.Center
+                SequentialAnimation {
+                    id: hop
+                    NumberAnimation { target: logoImage; property: "scale"; to: 0.82; duration: 90; easing.type: Easing.OutQuad }
+                    NumberAnimation { target: logoImage; property: "scale"; to: 1; duration: 520; easing.type: Easing.OutElastic
+                                      easing.amplitude: 1.4; easing.period: 0.35 }
+                }
+                NumberAnimation {
+                    id: spin
+                    target: logoImage; property: "rotation"; from: 0; to: 720
+                    duration: 1400; easing.type: Easing.OutBack
+                }
+            }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: hop.restart()
             }
         }
         ColumnLayout {
@@ -72,6 +93,13 @@ Window {
             }
         }
         Item { Layout.fillWidth: true }
+        Btn {
+            visible: !!(app.update && app.update.available)
+            tone: "filled"
+            glyph: "download"
+            text: "Update to " + (app.update ? app.update.version : "")
+            onClicked: updateSheet.open()
+        }
         Label { text: "Expressive"; color: md.surfaceVariantText; font.pixelSize: 13 }
         Toggle {
             active: true
@@ -293,6 +321,87 @@ Window {
             Layout.alignment: Qt.AlignRight
             Btn { tone: "text"; text: "Deny"; onClicked: api.answerPairing(app.pairingCode, false) }
             Btn { tone: "filled"; text: "Allow"; onClicked: api.answerPairing(app.pairingCode, true) }
+        }
+    }
+
+    // ------------------------------------------------------------------ hidden stats (Konami code)
+    Sheet {
+        id: stats
+        title: "You found it"
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            color: md.surfaceVariantText
+            text: "A few numbers Legion Control has been keeping."
+        }
+        Repeater {
+            model: app.stats || []
+            RowLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                Label { Layout.fillWidth: true; text: modelData.label; color: md.surfaceVariantText; font.pixelSize: 14 }
+                Label { text: modelData.value; font.pixelSize: 18; font.weight: Font.Bold; color: md.primary
+                        font.features: ({"tnum": 1}) }
+            }
+        }
+        Btn { Layout.alignment: Qt.AlignRight; tone: "filled"; text: "Nice"; onClicked: stats.close() }
+    }
+
+    // ------------------------------------------------------------------ update
+    Sheet {
+        id: updateSheet
+        title: "Legion Control " + (app.update ? app.update.version : "")
+        width: 480
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            color: md.surfaceVariantText
+            text: "You have " + (app.update ? app.update.current : "") + ". Your settings and stats stay as they are."
+        }
+        T.ScrollView {
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(260, notes.implicitHeight)
+            visible: !!(app.update && app.update.notes)
+            clip: true
+            Label {
+                id: notes
+                width: updateSheet.availableWidth
+                wrapMode: Text.WordWrap
+                textFormat: Text.MarkdownText
+                text: app.update ? app.update.notes : ""
+                font.pixelSize: 13
+            }
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: !!(app.update && app.update.state)
+            wrapMode: Text.WordWrap
+            color: md.primary
+            text: app.update ? app.update.state : ""
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: !!(app.update && !app.update.canInstall)
+            wrapMode: Text.WordWrap
+            font.pixelSize: 12
+            color: md.surfaceVariantText
+            text: "This copy wasn't installed with the online installer, so it can't update itself. " +
+                  "Download the new version from the release page, or reinstall with install-online.sh."
+        }
+        RowLayout {
+            Layout.alignment: Qt.AlignRight
+            Btn { tone: "text"; text: "Later"; onClicked: updateSheet.close() }
+            Btn {
+                visible: !!(app.update && !app.update.canInstall)
+                tone: "filled"; glyph: "open-in-new"; text: "Release page"
+                onClicked: Qt.openUrlExternally(app.update.url)
+            }
+            Btn {
+                visible: !!(app.update && app.update.canInstall)
+                enabled: !(app.update && app.update.busy)
+                tone: "filled"; glyph: "download"; text: "Update and restart"
+                onClicked: api.installUpdate()
+            }
         }
     }
 }

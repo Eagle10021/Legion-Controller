@@ -2,6 +2,8 @@
 
 Keyboard lighting, battery, charging and laptop controls for Lenovo Legion laptops on Linux, with automations and a dashboard like Lenovo Legion Toolkit's. It detects the model and keyboard (4-zone RGB, per-key RGB or white) and only shows what the laptop has. Built and tested on a **Legion 5 15ACH6H (Gen 6)** with KDE Plasma on Wayland; GNOME works too.
 
+**Website and install guide: [legion.01blue.org](https://legion.01blue.org)**
+
 ![Legion Control in the Material 3 Expressive design](images/preview.png)
 
 ## Contents
@@ -51,12 +53,12 @@ The Expressive design groups everything into six pages (Home, Lighting, Power, A
 * **Microphone** mute: the default mic selected at that moment. If that is a virtual mic such as a soundboard's, it is the real mic feeding it, so it always matches the keyboard's mic key. Also the built-in screen's **refresh rate** (60 / 165 Hz on the 15ACH6H) and **turn off the screens** (KDE Plasma).
 
 **Home page** (Expressive design)
-* Laid out like Lenovo Legion Toolkit's dashboard: CPU and GPU sensors, then **Power** (power mode, battery mode, Always-on USB), **Graphics** (Hybrid mode, discrete GPU state), **Display** (refresh rate, resolution, scale, overdrive, screens off) and **Other** (microphone, touchpad, Fn Lock, Windows key). **Edit dashboard** hides, moves and adds items.
+* Laid out like Lenovo Legion Toolkit's dashboard: CPU (APU on AMD, with the whole chip's power and the integrated GPU) and GPU sensors in matching cards, then **Power** (power mode, battery mode, Always-on USB), **Graphics** (Hybrid mode, discrete GPU state), **Display** (refresh rate, resolution, scale, overdrive, screens off) and **Other** (microphone, touchpad, Fn Lock, Windows key). **Edit dashboard** hides, moves and adds items.
 
 ![Home page](images/expressive-home.png)
 
 **Automations**
-* Like Legion Toolkit's: when the **charger is plugged in or unplugged**, the **lid opens or closes**, at a **time of day** (chosen days) or when the app starts, run a list of steps: power profile, charging mode, a lighting profile or keyboard off, refresh rate, a laptop switch, or the microphone.
+* Like Legion Toolkit's: when the **charger is plugged in or unplugged**, the **lid opens or closes**, at a **time of day** (chosen days) or when the app starts, run a list of steps: power profile, charging mode, a lighting profile or keyboard off, refresh rate, a laptop switch, or the microphone. The charger rules also catch up when the app starts: if the charger was plugged in or out while the laptop was off, the matching rule runs.
 * Each one can be switched off, run by hand or edited, in both designs (Expressive: the Automations page; classic: Laptop & Display → Automations). They run while the app is open, including from the tray.
 
 ![Automations page](images/expressive-automations.png)
@@ -68,13 +70,17 @@ The Expressive design groups everything into six pages (Home, Lighting, Power, A
 
 ## Install
 
-Needs Python 3.10+, Tk, and on GNOME the AppIndicator extension for the tray icon.
+Needs Python 3.10+, Tk, and on GNOME the AppIndicator extension for the tray icon. One command installs the latest release:
 
 ```bash
-git clone https://github.com/Eagle10021/Legion-Controller.git
-cd Legion-Controller
-./run.sh            # first run creates a venv and installs requirements.txt
+curl -fsSL https://raw.githubusercontent.com/Eagle10021/Legion-Controller/main/install-online.sh | bash
 ```
+
+It goes into `~/.local/share/legion-control` with its own Python environment, a `legion-control` launcher, an app menu entry and autostart (in the tray). Options: `--classic-only` skips the Expressive design's packages, `--no-autostart` skips autostart. Run it again to reinstall.
+
+**Updates:** the app checks GitHub Releases shortly after it starts and twice a day (switch this off under System → Updates). When there's a new version you get one desktop notification and an **Update** button; it downloads the release, installs any new packages, switches to it and restarts. Your settings and stats are kept, and the previous version stays installed as a fallback.
+
+Running from a git checkout instead (`git clone …`, then `./run.sh`) works too, but that copy only tells you about updates; it doesn't install them.
 
 The app installs its own Python packages, but not system pieces: those need root, so they are steps below. In short:
 
@@ -208,6 +214,7 @@ To switch local AI engines from the phone, add `ai_engines` to the `phone` secti
 
 * Settings and profiles: `~/.config/legion-control/config.json` (private, `0600`, since it can hold the HA token). An old `config.json` next to the script is migrated on first start.
 * System info cache: `~/.cache/legion-control/`.
+* The app itself (online installer): `~/.local/share/legion-control/` (`versions/`, the `current` link, `venv/`). Updates replace only this.
 * Run with `--verbose` to see what's happening (USB errors, HA commands) in the terminal.
 
 ## Project layout

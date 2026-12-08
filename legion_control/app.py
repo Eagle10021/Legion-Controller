@@ -3,6 +3,7 @@ import logging
 import re
 import secrets
 import threading
+import webbrowser
 import tkinter.font as tkfont
 from tkinter import filedialog
 
@@ -99,7 +100,27 @@ class LegionApp(Controller, ctk.CTk):
                                  button_color=T.FIELD, button_hover_color=T.FIELD_HOVER, corner_radius=8, **kw)
 
     # ------------------------------------------------------------------ layout
+    # ------------------------------------------------------------------ easter egg (Konami code)
+    KONAMI_KEYSYMS = {"Up": "Up", "Down": "Down", "Left": "Left", "Right": "Right", "b": "B", "B": "B",
+                      "a": "A", "A": "A"}
+
+    def on_konami_key(self, event):
+        if self.konami_key(self.KONAMI_KEYSYMS.get(event.keysym, "?")):
+            self.play_light_show()
+            self.show_stats()
+
+    def show_stats(self):
+        top = self.dialog("You found it", "380x300")
+        self.label(top, "A few numbers Legion Control has been keeping.", 12, color=T.TEXT_DIM).pack(
+            anchor="w", padx=20, pady=(18, 10))
+        for label, value in self.stats_lines():
+            row = ctk.CTkFrame(top, fg_color="transparent")
+            row.pack(fill="x", padx=20, pady=3)
+            self.label(row, label, 13, color=T.TEXT).pack(side="left")
+            self.label(row, value, 15, "bold", self.accent).pack(side="right")
+
     def build_ui(self):
+        self.bind_all("<KeyPress>", self.on_konami_key, add="+")
         self.accent_lines, self.accent_icons = [], []
         root = ctk.CTkFrame(self, fg_color=T.BG, corner_radius=14, border_width=1, border_color="#222")
         root.pack(fill="both", expand=True, padx=8, pady=8)
@@ -1069,6 +1090,13 @@ class LegionApp(Controller, ctk.CTk):
         ctk.CTkButton(top, text="Close", width=120, height=32, fg_color=T.FIELD, hover_color=T.FIELD_HOVER,
                       command=top.destroy).pack(pady=14)
 
+    def refresh_update(self):
+        """The classic design shows a new version in the status line (and the information window)."""
+        if self.update_state:
+            self.set_status(self.update_state)
+        elif self.update_info:
+            self.set_status(f"Update available: {self.update_info['version']} (open the information window)")
+
     def show_system_info(self):
         top = self.dialog("System information", "680x560")
         self.label(top, "SYSTEM INFORMATION", 16, "bold", T.TEXT).pack(pady=(20, 4))
@@ -1102,8 +1130,22 @@ class LegionApp(Controller, ctk.CTk):
 
         top.after(5000, refresh)
         self.load_system_info(render, lambda: top.winfo_exists() and status.configure(text=""))
+        from . import __version__
+        info = self.update_info
+        text = f"Version {__version__}" + (f"  ·  {info['version']} is available" if info else "")
+        self.label(top, self.update_state or text, 12, color=self.accent if info else T.TEXT_DIM).pack(pady=(4, 0))
         buttons = ctk.CTkFrame(top, fg_color="transparent")
         buttons.pack(pady=16)
+        if info and self.can_self_update():
+            ctk.CTkButton(buttons, text=f"Update to {info['version']}", width=160, height=32, fg_color=self.accent,
+                          command=lambda: (self.install_update(), top.destroy())).pack(side="left", padx=6)
+        elif info:
+            ctk.CTkButton(buttons, text="Release page", width=140, height=32, fg_color=self.accent,
+                          command=lambda: webbrowser.open(info["url"])).pack(side="left", padx=6)
+        else:
+            ctk.CTkButton(buttons, text="Check for updates", width=160, height=32, fg_color=T.FIELD,
+                          hover_color=T.FIELD_HOVER,
+                          command=lambda: self.check_for_update(manual=True)).pack(side="left", padx=6)
         ctk.CTkButton(buttons, text="Report something...", width=160, height=32, fg_color=self.accent,
                       command=lambda: (top.destroy(), self.show_report())).pack(side="left", padx=6)
         ctk.CTkButton(buttons, text="Close", width=120, height=32, fg_color=T.FIELD, hover_color=T.FIELD_HOVER,

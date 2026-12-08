@@ -72,8 +72,10 @@ def read_toggle(name):
 
 
 def set_toggle(name, on):
-    """Writes directly when the udev rule allows it, otherwise through one pkexec prompt. True if it took."""
-    if name not in {t[0] for t in TOGGLES}:
+    """Writes directly when the udev rule allows it, otherwise through one pkexec prompt. True if it took.
+    Only switches this laptop offers and supports (UNSUPPORTED ones are refused from every caller: the window,
+    automations, Home Assistant and the phone)."""
+    if name not in {t["key"] for t in available_toggles()}:
         return False
     path = _attr_path(name)
     if not path:

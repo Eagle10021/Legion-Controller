@@ -176,7 +176,7 @@ ColumnLayout {
         SwitchRow {
             visible: app.micMuted === true || app.micMuted === false
             title: "Microphone"
-            hint: "Mutes or unmutes the default microphone."
+            hint: "Mutes or unmutes the microphone, the same one the keyboard mic key mutes."
             active: app.micMuted === false
             onFlipped: value => api.setMicMuted(!value)
         }

@@ -8,7 +8,7 @@ import secrets
 import signal
 import threading
 
-from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Slot
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Slot
 from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QIcon, QImage, QPixmap
 from PySide6.QtQml import QQmlApplicationEngine, QQmlPropertyMap
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
@@ -118,6 +118,8 @@ class ExpressiveApp(Controller):
     def load(self):
         """Builds the window; False when the QML can't be loaded."""
         self.api = Api(self)
+        self.store.put(stats=[], easterSerial=0)
+        self.refresh_update()
         self.engine = QQmlApplicationEngine()
         context = self.engine.rootContext()
         for name, value in (("app", self.store), ("md", self.md), ("api", self.api)):
@@ -126,7 +128,25 @@ class ExpressiveApp(Controller):
         if not self.engine.rootObjects():
             return False
         self.window = self.engine.rootObjects()[0]
+        self._konami_filter = KonamiFilter(self)
+        self.qt.installEventFilter(self._konami_filter)
         return True
+
+    def refresh_update(self):
+        info = getattr(self, "update_info", None)
+        from .. import __version__
+        self.store.put(update={
+            "current": __version__, "available": bool(info), "version": info["version"] if info else "",
+            "notes": info["notes"] if info else "", "url": info["url"] if info else "",
+            "canInstall": self.can_self_update(), "state": getattr(self, "update_state", ""),
+            "busy": bool(getattr(self, "_update_busy", False)),
+            "autoCheck": bool(self.conf["updates"].get("auto_check", True))})
+
+    def easter_egg(self):
+        """The Konami code: a keyboard light show and the hidden stats page."""
+        self.play_light_show()
+        self._easter = getattr(self, "_easter", 0) + 1
+        self.store.put(stats=[{"label": a, "value": b} for a, b in self.stats_lines()], easterSerial=self._easter)
 
     def begin(self, hidden):
         self.setup_tray()
@@ -417,6 +437,25 @@ class ExpressiveApp(Controller):
         self.after(3000, self.scheme_loop)
 
 
+class KonamiFilter(QObject):
+    """Watches key presses anywhere in the app for up up down down left right left right B A."""
+
+    KEYS = {Qt.Key_Up: "Up", Qt.Key_Down: "Down", Qt.Key_Left: "Left", Qt.Key_Right: "Right",
+            Qt.Key_B: "B", Qt.Key_A: "A"}
+
+    def __init__(self, app):
+        super().__init__()
+        self.app = app
+
+    def eventFilter(self, obj, event):
+        # Each press reaches the filter once per receiving object; only the window's own delivery counts
+        if event.type() == QEvent.KeyPress and not event.isAutoRepeat() and obj is self.app.window:
+            key = self.KEYS.get(event.key(), "?")
+            if self.app.konami_key(key):
+                self.app.easter_egg()
+        return False
+
+
 class Api(QObject):
     """What the QML can ask for."""
 
@@ -646,6 +685,23 @@ class Api(QObject):
     @Slot()
     def useClassicDesign(self):
         self.app.after(300, lambda: self.app.switch_design("classic"))  # the switch finishes moving first
+
+    # updates
+    @Slot()
+    def checkUpdate(self):
+        self.app.check_for_update(manual=True)
+        self.app.refresh_update()
+
+    @Slot()
+    def installUpdate(self):
+        self.app.install_update()
+        self.app.refresh_update()
+
+    @Slot(bool)
+    def setAutoUpdateCheck(self, on):
+        self.app.conf["updates"]["auto_check"] = bool(on)
+        self.app.schedule_save()
+        self.app.refresh_update()
 
     @Slot(str, bool)
     def setPref(self, name, on):

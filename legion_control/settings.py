@@ -38,6 +38,9 @@ DEFAULTS = {
     "profiles": {"Default": dict(DEFAULT_PROFILE)},
     "automations": [],             # rules like Legion Toolkit's (see automations.py)
     "dashboard": {},               # the Expressive design's Home page layout (see dashboard.py); {} = the default
+    # The hidden stats page (Konami code). Counted in memory and saved only with the other settings.
+    "stats": {"since": 0, "seconds_open": 0, "automations_run": 0, "lighting_changes": 0, "light_shows": 0},
+    "updates": {"auto_check": True, "notified": ""},   # notified = the newest version a notification was shown for
     "home_assistant": {
         "enabled": False,
         "url": "",            # e.g. http://100.64.167.103:8123
@@ -97,8 +100,16 @@ def load(app_dir):
 
 
 def save(data):
-    """Write atomically, so a crash mid-write can't corrupt the file. The file may hold an HA token: 0600."""
+    """Write atomically, so a crash mid-write can't corrupt the file. The file may hold an HA token: 0600.
+
+    Keys this version doesn't know (saved by a newer version, e.g. after a rollback) are kept as they are."""
     os.makedirs(CONFIG_DIR, exist_ok=True)
+    try:
+        with open(CONFIG_PATH) as f:
+            old = json.load(f)
+        data = {**{k: v for k, v in old.items() if k not in DEFAULTS and k not in data}, **data}
+    except (OSError, ValueError):
+        pass
     tmp = CONFIG_PATH + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:

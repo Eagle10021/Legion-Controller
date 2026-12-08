@@ -14,10 +14,15 @@ A rule is stored in settings as:
                {"type": "toggle", "key": "usb_charging", "value": true},
                {"type": "mic", "value": true}]}                         # true = muted
 """
+import json
+import logging
+import os
 import secrets
 import time
 
 from . import devices
+
+log = logging.getLogger(__name__)
 
 TRIGGERS = [
     ("ac_on", "Charger plugged in", "power-plug"),
@@ -79,16 +84,46 @@ def describe_rule(rule):
 
 
 class Watcher:
-    """Polled every two seconds; returns the triggers that fired since the last poll."""
+    """Polled every two seconds; returns the triggers that fired since the last poll.
+
+    The charger triggers compare the charger with the state the last charger automation was run for, which is
+    kept in a small state file ({"ac": true, "rules": ["<rule id>", ...], "at": <unix time>}). So a change made
+    while the laptop was off or the app was closed (shut down on battery, plugged in, started up) still runs
+    the matching rule when the app starts, and nothing re-runs when the state has not changed.
+    """
 
     RESUME_GAP = 20  # seconds without a poll means the laptop was asleep
 
-    def __init__(self):
-        self.ac = devices.ac_online()
+    def __init__(self, state_path=None):
+        self.state_path = state_path
+        self.state = self._load()
         self.lid = devices.lid_open()
         self.last_poll = time.time()
         self.last_minute = time.strftime("%H:%M")
         self.started = False
+
+    def _load(self):
+        if not self.state_path:
+            return {}
+        try:
+            with open(self.state_path) as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def applied(self, ac, rule_ids):
+        """Records that the charger automations for this state ran (rule_ids may be empty: none matched)."""
+        self.state = {"ac": ac, "rules": list(rule_ids), "at": int(time.time())}
+        if not self.state_path:
+            return
+        try:
+            tmp = self.state_path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(self.state, f)
+            os.replace(tmp, self.state_path)
+        except OSError:
+            log.exception("Could not save the automation state")
 
     def poll(self):
         fired = []
@@ -100,9 +135,8 @@ class Watcher:
         self.last_poll = now
 
         ac = devices.ac_online()
-        if ac is not None and self.ac is not None and ac != self.ac:
-            fired.append(("ac_on" if ac else "ac_off", None))
-        self.ac = ac
+        if ac is not None and ac != self.state.get("ac"):
+            fired.append(("ac_on" if ac else "ac_off", ac))
 
         lid = devices.lid_open()
         # Closing the lid usually suspends before a poll sees it, so waking with the lid open counts as opening it

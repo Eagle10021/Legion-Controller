@@ -52,6 +52,7 @@ ColumnLayout {
         if (key === "microphone") api.setMicMuted(!value)
         else api.setDeviceToggle(key, value)
     }
+    function watts(v) { return v === null || v === undefined ? "—" : Number(v).toFixed(1) + " W" }
     function value(v, unit) { return v === null || v === undefined ? "—" : v + unit }
 
     // ------------------------------------------------------------------ sensors
@@ -83,15 +84,29 @@ ColumnLayout {
         columnSpacing: 16
         rowSpacing: 16
 
+        // Both cards have the same four rows in the same order (use, clocks, temperature, fan), the power draw
+        // at the right of the header, and the same height, so their bars line up. On an AMD APU the CPU card is "APU": its power is the whole chip
+        // (CPU + integrated GPU) and the clock row adds the integrated GPU's clock.
         Card {
             Layout.fillWidth: true
+            Layout.fillHeight: true
             Layout.preferredWidth: 1
-            Layout.alignment: Qt.AlignTop
-            title: "CPU"
+            title: page.cpu.apu ? "APU" : "CPU"
+            subtitle: page.cpu.name || ""
+            trailing: page.cpu.power !== null && page.cpu.power !== undefined ? page.watts(page.cpu.power) : ""
             glyph: "cpu-64-bit"
             lobes: 8
-            Meter { label: "Utilisation"; text: page.value(page.cpu.use, " %"); fraction: (page.cpu.use || 0) / 100 }
-            Meter { label: "Clock"; text: page.value(page.cpu.clock, " MHz") }
+            Meter {
+                label: page.cpu.apu && page.cpu.igpu_use !== null && page.cpu.igpu_use !== undefined
+                       ? "Utilisation (iGPU " + page.cpu.igpu_use + " %)" : "Utilisation"
+                text: page.value(page.cpu.use, " %")
+                fraction: (page.cpu.use || 0) / 100
+            }
+            Meter {
+                label: page.cpu.apu ? "Clock / iGPU" : "Clock"
+                text: page.cpu.apu ? page.value(page.cpu.clock, "") + " / " + page.value(page.cpu.igpu_clock, " MHz")
+                                   : page.value(page.cpu.clock, " MHz")
+            }
             Meter { label: "Temperature"; text: page.value(page.cpu.temp, " °C"); fraction: (page.cpu.temp || 0) / 100 }
             Meter {
                 label: "Fan"
@@ -101,31 +116,25 @@ ColumnLayout {
         }
         Card {
             Layout.fillWidth: true
+            Layout.fillHeight: true
             Layout.preferredWidth: 1
-            Layout.alignment: Qt.AlignTop
+            id: gpuCard
             title: "GPU"
+            subtitle: (page.gpu.name || "") + (page.gpu.name && page.gpu.max_power ? " · " + page.gpu.max_power + "W" : "")
+            trailing: gpuCard.awake && page.gpu.power !== null && page.gpu.power !== undefined
+                      ? page.watts(page.gpu.power) : ""
             glyph: "expansion-card"
             lobes: 6
-            Label {
-                visible: page.gpu.state === "suspended"
-                Layout.fillWidth: true
-                text: "Asleep, saving power. It wakes when a game or app needs it."
-                font.pixelSize: 13
-                color: md.surfaceVariantText
-                wrapMode: Text.WordWrap
-            }
+            readonly property bool awake: page.gpu.state === "active"
             Meter {
-                visible: page.gpu.state === "active"
                 label: "Utilisation"
-                text: page.value(page.gpu.use, " %")
-                fraction: (page.gpu.use || 0) / 100
+                text: gpuCard.awake ? page.value(page.gpu.use, " %") : "Asleep"
+                fraction: gpuCard.awake ? (page.gpu.use || 0) / 100 : 0
             }
             Meter {
-                visible: page.gpu.state === "active"
                 label: "Clock / memory"
-                text: page.value(page.gpu.clock, "") + " / " + page.value(page.gpu.memclock, " MHz")
+                text: gpuCard.awake ? page.value(page.gpu.clock, "") + " / " + page.value(page.gpu.memclock, " MHz") : "—"
             }
-            Meter { visible: page.gpu.state === "active"; label: "Power"; text: page.value(page.gpu.power, " W") }
             Meter { label: "Temperature"; text: page.value(page.gpu.temp, " °C"); fraction: (page.gpu.temp || 0) / 100 }
             Meter {
                 label: "Fan"

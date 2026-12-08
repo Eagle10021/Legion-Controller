@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Legion Control: keyboard lighting, battery and power for Lenovo Legion laptops on Linux</title>
+<meta name="description" content="Legion Control is a Linux app for Lenovo Legion laptops: 4-zone and per-key keyboard lighting, charging modes, power modes, laptop switches and automations. One command to install, updates itself.">
+<meta name="theme-color" content="#0e1514" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5fbf9" media="(prefers-color-scheme: light)">
+<meta property="og:title" content="Legion Control">
+<meta property="og:description" content="Keyboard lighting, battery and power for Lenovo Legion laptops on Linux.">
+<meta property="og:image" content="https://legion.01blue.org/images/expressive-home.png">
+<link rel="icon" href="images/logo.png">
+<link rel="preload" href="fonts/legion-sans-regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+
+<nav class="rail" aria-label="Sections">
+    <a class="brand" href="#top" aria-label="Legion Control, back to the top"><img src="images/logo.png" alt=""></a>
+    <a href="#top"><i class="icon" aria-hidden="true">&#xF0A1D;</i>Overview</a>
+    <a href="#install"><i class="icon" aria-hidden="true">&#xF01DA;</i>Install</a>
+    <a href="#features"><i class="icon" aria-hidden="true">&#xF0313;</i>Features</a>
+    <a href="#laptops"><i class="icon" aria-hidden="true">&#xF0322;</i>Laptops</a>
+    <a href="#updates"><i class="icon" aria-hidden="true">&#xF06B0;</i>Updates</a>
+    <a href="#help"><i class="icon" aria-hidden="true">&#xF05D6;</i>Help</a>
+    <a href="#report"><i class="icon" aria-hidden="true">&#xF0A30;</i>Report</a>
+</nav>
+
+<main>
+<div class="column">
+
+<header class="top" id="top">
+    <h1>Legion Control</h1>
+    <p class="lede">Keyboard lighting, battery and power controls for Lenovo Legion laptops on Linux, in the
+        spirit of Lenovo Legion Toolkit on Windows.</p>
+
+    <div class="keyboard" aria-label="Keyboard preview">
+        <div class="keys" id="keys"></div>
+        <div class="zone-labels" aria-hidden="true"><span>Zone 1</span><span>Zone 2</span><span>Zone 3</span><span>Zone 4</span></div>
+        <div class="presets" id="presets" role="group" aria-label="Colour presets from the app">
+            <button class="wave" id="wave" aria-pressed="false"><i class="icon" aria-hidden="true">&#xF078D;</i>Wave</button>
+        </div>
+        <p class="note">These are the app's own colour presets. Click a zone first to colour only that zone,
+            the way the Lighting page works.</p>
+    </div>
+</header>
+
+<!-- ============================================================== install -->
+<section id="install">
+    <h2>Install</h2>
+    <p>You need Python 3.10 or newer with Tk (<code>python3-tk</code> on Debian and Ubuntu, <code>tk</code> on Arch).
+        On GNOME, the AppIndicator extension shows the tray icon.</p>
+
+    <ol class="steps">
+        <li>
+            <h3>Run the installer</h3>
+            <div class="command">
+                <code id="install-command">curl -fsSL https://raw.githubusercontent.com/Eagle10021/Legion-Controller/main/install-online.sh | bash</code>
+                <button class="copy" data-copy="#install-command"><i class="icon" aria-hidden="true">&#xF018F;</i>Copy</button>
+            </div>
+            <p class="muted">It installs the latest release into <code>~/.local/share/legion-control</code> with its
+                own Python packages, adds Legion Control to your app menu and starts it in the tray when you log in.
+                Nothing is installed system-wide. To skip the Material 3 Expressive design's packages (about
+                200 MB), end the command with <code>bash -s -- --classic-only</code>; <code>--no-autostart</code>
+                works the same way.</p>
+        </li>
+        <li>
+            <h3>Give it access to the keyboard</h3>
+            <p>Linux only lets root talk to the lighting chip until you add this rule. It covers every Legion
+                lighting chip, 4-zone and per-key. Your password is asked once, here.</p>
+<pre><code>cd ~/.local/share/legion-control/current
+sudo install -m 644 extras/99-legion-control-lighting.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</code></pre>
+        </li>
+        <li>
+            <h3>Skip password prompts <span class="tag">optional</span></h3>
+            <p>Charging modes, power modes and the laptop switches are root-only files, so each change asks for your
+                password. This rule lets the <code>power</code> group change them instead.</p>
+<pre><code>sudo usermod -aG power "$USER"     # then log out and back in
+cd ~/.local/share/legion-control/current
+sudo install -m 644 extras/99-legion-control-power.rules /etc/udev/rules.d/
+sudo udevadm control --reload &amp;&amp; sudo udevadm trigger --subsystem-match=platform --action=add
+sudo udevadm trigger --subsystem-match=power_supply --action=change</code></pre>
+        </li>
+        <li>
+            <h3>Add the Legion kernel module <span class="tag">optional</span></h3>
+            <p>The <a href="https://github.com/johnfanv2/LenovoLegionLinux">LenovoLegionLinux</a> module adds the
+                touchpad and Windows key switches, display overdrive, Hybrid mode, and fan and temperature readings
+                that never wake the NVIDIA GPU. On Arch it's <code>lenovolegionlinux-dkms-git</code> in the AUR;
+                elsewhere follow its install guide. Then load it at boot so power modes stay with the kernel:</p>
+<pre><code>echo legion-laptop | sudo tee /etc/modules-load.d/legion-laptop.conf
+echo "options legion_laptop enable_platformprofile=0" | sudo tee /etc/modprobe.d/legion-laptop.conf</code></pre>
+            <p class="muted">The module also swallows some Fn keys, like the favourites key on Fn+F9.
+                <code>extras/99-legion-control-fnkeys.rules</code> gives them back; see
+                <a href="#help">Help</a>.</p>
+        </li>
+        <li>
+            <h3>Start it</h3>
+            <p>Open <strong>Legion Control</strong> from the app menu, or run <code>legion-control</code>.
+                Closing the window keeps it in the tray, so effects and automations keep running.
+                System&nbsp;→ Information shows what it found on your laptop.</p>
+        </li>
+    </ol>
+</section>
+
+<!-- ============================================================== features -->
+<section id="features">
+    <h2>What it does</h2>
+    <p>Two designs with the same features: the Material 3 Expressive window, whose colours can follow your
+        wallpaper, and the original classic one. Switch with the toggle in the header.</p>
+
+    <figure>
+        <img src="images/expressive-home.png" width="1180" height="960" loading="lazy"
+             alt="The Home page: CPU and GPU readings, then power, graphics, display and other controls">
+        <figcaption>The Home page, laid out like Legion Toolkit's dashboard. Edit dashboard hides, moves and adds items.</figcaption>
+    </figure>
+
+    <dl class="features">
+        <dt><i class="icon" aria-hidden="true">&#xF0313;</i>Lighting</dt>
+        <dd>The keyboard's own Static, Breath, Wave and Hue effects, plus Police, Scanner, Heartbeat, Fire, Soft wave
+            and a battery gauge that turns the keyboard into a charge meter. Colour each zone, save profiles,
+            preview live.</dd>
+        <dt><i class="icon" aria-hidden="true">&#xF1211;</i>Battery</dt>
+        <dd>Charge, condition, wattage and time left. Conservation mode stops charging at the firmware's limit for a
+            longer battery life; Rapid Charge where the kernel supports it.</dd>
+        <dt><i class="icon" aria-hidden="true">&#xF0322;</i>Laptop</dt>
+        <dd>Power modes (the Fn+Q ones), Always-on USB, Fn Lock, microphone mute that matches the keyboard's mic key,
+            refresh rate, resolution and scale, Hybrid mode, and turning the screens off.</dd>
+        <dt><i class="icon" aria-hidden="true">&#xF00F0;</i>Automations</dt>
+        <dd>When the charger is plugged in or out, the lid opens or closes, at a time of day or at start, run steps:
+            power mode, charging mode, lighting, refresh rate, a switch or the microphone.</dd>
+        <dt><i class="icon" aria-hidden="true">&#xF07D0;</i>Home Assistant</dt>
+        <dd>Optional: battery, keyboard and power mode show up as sensors, and Home Assistant (or its voice
+            assistant) can set colours, effects, charging mode and power mode.</dd>
+        <dt><i class="icon" aria-hidden="true">&#xF011C;</i>Phone</dt>
+        <dd>Optional: the <a href="https://github.com/Eagle10021/Longarm">Longarm</a> Android app controls the
+            keyboard, brightness, volume, power mode and charging, paired with a six-digit code.</dd>
+    </dl>
+
+    <div class="pair">
+        <figure>
+            <img src="images/expressive-power.png" width="1180" height="960" loading="lazy"
+                 alt="The Power page with battery details, charging modes and power profile buttons">
+            <figcaption>Power: battery, charging modes and power profiles.</figcaption>
+        </figure>
+        <figure>
+            <img src="images/expressive-automations.png" width="1180" height="960" loading="lazy"
+                 alt="The Automations page with rules for charger plugged in and on battery">
+            <figcaption>Automations, like Legion Toolkit's.</figcaption>
+        </figure>
+        <figure>
+            <img src="images/expressive-light.png" width="1180" height="960" loading="lazy"
+                 alt="The Expressive design in light mode">
+            <figcaption>Light, dark or following the system.</figcaption>
+        </figure>
+        <figure>
+            <img src="images/classic.png" width="1140" height="820" loading="lazy"
+                 alt="The classic design with the keyboard drawing and colour tools">
+            <figcaption>The classic design.</figcaption>
+        </figure>
+    </div>
+</section>
+
+<!-- ============================================================== laptops -->
+<section id="laptops">
+    <h2>Supported laptops</h2>
+    <p>Legion Control reads the model from the firmware and finds the keyboard the same way Legion Toolkit does,
+        then only shows what that laptop has. Anything a laptop can't do is hidden rather than greyed out.</p>
+
+    <div class="table">
+        <table>
+            <thead><tr><th>Keyboard</th><th>For example</th><th>What you get</th></tr></thead>
+            <tbody>
+                <tr><td>4-zone RGB</td><td>Most Legion 5 and 5 Pro, LOQ, IdeaPad Gaming</td>
+                    <td>Everything on the Lighting page. Tested on a Legion 5 15ACH6H.</td></tr>
+                <tr><td>Per-key RGB</td><td>Legion 7 and 7i; Legion 5 Pro and Pro 7 from Gen 7</td>
+                    <td>Colours and effects across four bands of keys. Painting single keys needs
+                        <a href="#report">your keyboard report</a> first.</td></tr>
+                <tr><td>White backlight</td><td>Some LOQ and IdeaPad models</td><td>Off, Low and High.</td></tr>
+                <tr><td>None</td><td></td><td>Everything except lighting.</td></tr>
+            </tbody>
+        </table>
+    </div>
+    <p class="muted">Power modes, charging modes, the charge limit, the switches and the sensors each appear when
+        the firmware or the LenovoLegionLinux module offers them. Some switches the module offers do nothing on
+        certain models (full-speed fans on the 15ACH6H, for one); those are left out.</p>
+</section>
+
+<!-- ============================================================== updates -->
+<section id="updates">
+    <h2>Updates</h2>
+    <p>Legion Control checks for a new release shortly after it starts and twice a day. When there is one you get
+        a notification, and <strong>Update</strong> in the app downloads it, installs it and restarts. Your settings,
+        profiles and automations stay as they are, and the previous version is kept in case you need it.
+        Turn the check off under System&nbsp;→ Updates.</p>
+    <div class="changes" id="changes">
+<!-- changelog:start (generated by tools/build_site.py from CHANGELOG.md) -->
+<h3>Version 3.1.0, 2026-12-08</h3>
+<h4>Added</h4>
+<ul><li><strong>Website</strong> at <a href="https://legion.01blue.org">legion.01blue.org</a> (<code>docs/</code>, GitHub Pages): install steps, features, supported laptops, updates, help and reporting, in the app's colours and font. <code>tools/build_site.py</code> copies this changelog into it.</li><li><strong>Security:</strong> the updater only accepts plain version numbers and this repo's own HTTPS archive, unpacks with path checks, and shows release notes without images or HTML; the installer checks the same. Laptop switches the model doesn't support are refused from every caller (automations, Home Assistant, phone), not just hidden. The Home Assistant command token is compared in constant time, and negative <code>Content-Length</code> values can no longer stall the Home Assistant or phone servers.</li><li><strong>Online installer and updates:</strong> <code>install-online.sh</code> installs the latest release into <code>~/.local/share/legion-control</code> (versioned folders, shared venv, launcher, menu entry, autostart). The app checks GitHub Releases twice a day, shows "Update to x.y" (header and System → Updates; classic: the information window) with one notification per version, and updates and restarts with one click. Settings and stats are untouched; the previous version is kept. Unknown settings keys are now kept on save, so going back a version doesn't drop them.</li><li><strong>Chip names on the Home cards:</strong> the CPU/APU card shows a short name (e.g. "Ryzen 7 5800H") and the GPU card the NVIDIA model and its maximum power (e.g. "RTX 3060M · 130W", read once while the GPU is awake and kept in <code>gpu-info.json</code>).</li><li><strong>Bars at 0 %:</strong> the empty track now spans the full width (it left a gap where the fill would be, and could keep a stale length after a resize).</li><li><strong>The logo</strong> is plain (no Expressive shape) and hops when clicked. There may also be something hidden for those who know the old codes.</li><li><strong>Home sensor cards line up:</strong> the CPU and GPU cards have the same four rows (use, clocks, temperature, fan) and the same height, with the power draw at the right of each card's header. On AMD APUs the CPU card is "APU", with the whole chip's power (CPU + integrated GPU, from amdgpu's PPT reading) and the integrated GPU's clock and use. While the NVIDIA GPU sleeps its card keeps its rows and shows "Asleep".</li><li><strong>Dropdown menus</strong> widen to fit their longest option (the automation trigger menu cut off "When Legion Control starts").</li><li><strong>Charger automations catch up at start:</strong> the app remembers which charger state it last ran an automation for (and the rule ids, in <code>automation-state.json</code> beside the config). When it starts, or whenever the charger differs from that record, it runs the matching "Charger plugged in" or "Charger unplugged" rules. So shutting down on battery, plugging in and starting up now runs the plugged-in rules; restarting without a change runs nothing.</li><li><strong>Microphone follows the keyboard key:</strong> the mic switch now mutes the default mic selected at that moment; when that is a virtual mic (such as Soundboard-Mic) it mutes the real mic feeding it. Before, the switch muted the virtual mic while the keyboard key muted the real one, so each undid the other.</li><li><strong>Removed the camera switch</strong> (it overrode the laptop's camera key) and <strong>hid "Fans at full speed" on the Legion 5 15ACH6H</strong> (82JU), where the driver's write does nothing.</li><li><strong>Fn-key rule</strong> (<code>extras/99-legion-control-fnkeys.rules</code>): with the LenovoLegionLinux module installed, Fn keys such as the favourites key on Fn+F9 go to the kernel's ideapad driver again; the module keeps its switches, fans and sensors.</li><li><strong>Report something</strong> (System page; classic: the information window): a problem or an idea opens a GitHub issue with the laptop's details filled in; for per-key keyboards, a guided report asks permission, reads the keyboard, lights one key at a time to name it (keyboard lighting pauses and is put back afterwards), then copies the report and opens the form.</li><li><strong>Model detection:</strong> the app reads which Legion it is (name, generation, machine type) and which keyboard it has, the way Lenovo Legion Toolkit does: any ITE <code>048d:c9xx</code> lighting chip, per-key ("Spectrum") when its HID feature report is 960 bytes, otherwise 4-zone; a white backlight through UPower; or none. System → Information shows the generation, keyboard type and Legion module state.</li><li><strong>Per-key keyboards:</strong> a Spectrum driver over hidraw. Colours, the app's own effects and attention flashes are streamed as live colours; Breath, Wave and Hue use the chip's own effects, written only when they change. Untested on real hardware.</li><li><strong>White backlights:</strong> Off, Low and High on a simpler Lighting page; laptops with no keyboard lighting get a note instead.</li><li><strong>Keyboard report</strong> (<code>./keyboard-report.sh</code>, optional <code>--identify</code> to name each lit key) and a GitHub issue form, so people with per-key keyboards can send in their key maps.</li><li><strong>One udev rule for every Legion lighting chip</strong> (<code>extras/99-legion-control-lighting.rules</code>), replacing the c965-only rule.</li><li><strong>Home page (Expressive):</strong> a dashboard laid out like Lenovo Legion Toolkit's: CPU and GPU sensors (use, clocks, temperatures, fans; the NVIDIA GPU is only queried while it is already awake), then Power, Graphics, Display and Other groups of controls. Edit dashboard shows, hides, moves and adds items, or resets to Legion Toolkit's layout.</li><li><strong>LenovoLegionLinux module support:</strong> with the <code>legion_laptop</code> module installed, the touchpad, Windows key, display overdrive, fans at full speed and Hybrid mode (after a restart) become switches, and temperatures and fan speeds come from the embedded controller. The udev rule covers them.</li><li><strong>Resolution and scale</strong> of the built-in screen, and the <strong>discrete GPU's state</strong> (awake or asleep).</li><li><strong>Firmware charge limit:</strong> on laptops whose battery offers <code>charge_control_end_threshold</code>, a Charge limit menu appears. The Legion 5 Gen 6's Conservation limit is fixed by its firmware, so none is shown there.</li><li><strong>Laptop switches:</strong> Always-on USB, Fn Lock and the camera (from <code>ideapad_acpi</code>), microphone mute, the built-in screen's refresh rate and a button to turn the screens off, in a new Laptop card on the Power page (Expressive) and a Laptop &amp; Display card (classic). The optional udev rule now covers the switches too.</li><li><strong>Automations:</strong> rules like Lenovo Legion Toolkit's. Triggers: charger plugged in or unplugged, lid opened or closed (waking with the lid open counts as opening it), a time of day on chosen days, or the app starting. Steps: power profile, charging mode, a lighting profile or keyboard off, refresh rate, a laptop switch, or the microphone. A new Automations page in the Expressive design and an Automations window in the classic one, with an editor, a per-rule switch and Run now.</li><li><strong>Menu fields:</strong> the Expressive design's automation editor draws its menus as outlined fields with a chevron badge, so they read as menus.</li><li><strong>Material 3 Expressive design:</strong> a second window built with Qt Quick, with Material You colours that follow the wallpaper (or a theme), light and dark, shape-morphing buttons, spring animations, a wavy charging bar and a floating toolbar, on four pages: Lighting, Power, Settings and System. It has everything the classic window has, plus power profile buttons and two extra colour choices (Piggy Pink, Pinky Promise). Optional: needs PySide6 and materialyoucolor (<code>requirements-expressive.txt</code>).</li><li><strong>Design toggle:</strong> switches between the classic and Expressive designs from the header; both share settings and profiles. Classic stays the default. <code>--classic</code> and <code>--expressive</code> override it for one start, and the app falls back to classic if the new window can't load.</li><li><strong>New logo:</strong> an original lightning-bolt logo (<code>images/logo.svg</code>, editable) replaces the Senko picture as the app icon. The header logo, tray icon and window icon take the desktop's accent colour (Material You) and follow it when the wallpaper changes; Settings → Appearance switches that off to use the theme colour.</li><li><strong>Colours from the wallpaper:</strong> a Wallpaper button next to the hex and RGB fields sets the colour from the desktop wallpaper's main colour (the live wallpaper's still frame for a live one). The lighting card has Wallpaper palette (four wallpaper colours across the zones) and Complementary (the main colour and the one opposite it). Patterns that use one colour, such as Scanner, and a single selected zone get the wallpaper's main colour. Colours are made vivid for the keys.</li><li><strong>Material You colour:</strong> a Material You button under the colour fields sets the zones to the desktop accent colour.</li><li><strong>One Follow switch:</strong> the footer pill and the switch in the lighting card are the same setting. It keeps the keyboard on your last choice (a wallpaper colour set or Material You) and fades to the new colours, zone by zone, when they change. The pill shows what it follows. Earlier versions had two separate switches; their settings are merged on first start.</li><li><strong>Zone-by-zone fades and Follow the wallpaper:</strong> new wallpaper colours arrive one zone at a time, slowly, in a random order each time (about four seconds; Settings → Wallpaper colours switches it off). A Follow the wallpaper switch (now shared with the footer pill, see below) changes the colours by itself when the wallpaper changes, using the last mode chosen. Editing a colour by hand stops a fade in progress.</li><li><strong>Device power from Longarm:</strong> lock, sleep, restart and shutdown, with computer or server role and allow switches stored on this machine.</li><li><strong>Longarm support:</strong> the <a href="https://github.com/Eagle10021/Longarm">Longarm</a> Android app can control the keyboard, screen brightness, volume, power and charging over Tailscale or the home network, using an encrypted connection and a pairing code from Settings.</li><li><strong>Attention flash:</strong> the keyboard flashes over the current lighting, even when it's off, while a KDE window asks for attention or a Claude Code session is waiting, then returns to the previous lighting. Settings has the on/off switch, a colour picker or Material You colour (made vivid for the keys), and a test button. Other programs can report through the <code>org.legioncontrol.Attention</code> D-Bus service.</li></ul>
+<h4>Changed</h4>
+<ul><li>The app's behaviour moved from <code>app.py</code> into <code>controller.py</code>, shared by both designs; the keyboard geometry moved to <code>keyboard_layout.py</code>.</li></ul>
+<h4>Fixed</h4>
+<ul><li><strong>Charging modes on new kernels:</strong> kernel 7.3 removed <code>ideapad_acpi</code>'s <code>conservation_mode</code> and <code>rapid_charge</code> files, so the charging buttons disappeared. The modes now come from the battery's <code>charge_types</code> (<code>Fast</code>, <code>Standard</code>, <code>Long_Life</code>) when the kernel has it, and the old files are still used on older kernels. The udev rule in <code>extras/</code> covers <code>charge_types</code> too.</li><li><strong>Rapid Charge (Fast) now works:</strong> earlier kernels had no driver for it here (no <code>rapid_charge</code> file, and <code>acpi_call</code> isn't installed), so only Normal and Conservation were offered. Kernel 7.3's battery <code>charge_types</code> includes <code>Fast</code>, so Rapid Charge is available for the first time.</li><li><strong>System information was out of date:</strong> the kernel (and every other detail) came from a cache that was filled once and never refreshed, and an old <code>sys_info_cache.json</code> in the app folder brought it back after the cache was deleted. The window now reads everything from the system each time it opens and again every few seconds while open. Only the RAM speed (which needs a password to read) is cached, and it is asked for again if the installed memory changes.</li></ul>
+<details class="older"><summary>Earlier versions</summary><div><h3>Version 3.0.0, 2026-10-23</h3>
+<h4>Changed</h4>
+<ul><li><strong>Restructured</strong> from one 2,150-line file into the <code>legion_control/</code> package (hardware, battery, effects, themes, settings, Home Assistant link, widgets, window). <code>Legion_KBLight.py</code> is now a small launcher under the same name, so <code>run.sh</code> and existing shortcuts keep working.</li><li><strong>New UI:</strong> effect buttons with icons (hardware and software rows), battery card with a level-accurate battery icon and stat rows, charging mode as three buttons, header with device name, footer with a Live preview switch, status line and Home Assistant pill.</li><li><strong>Keyboard drawing</strong> now matches the real Legion 5 Gen 6 layout (20-key function row, numpad with tall + and Enter, arrow keys below the bottom row), redraws at the window's size, and outlines the keys of the selected zone.</li><li><strong>Icons</strong> are Material Design Icons from a bundled 7.5 KB font subset instead of hand-drawn shapes and emoji.</li><li><strong>Settings</strong> moved to <code>~/.config/legion-control/config.json</code> (written atomically, permissions <code>0600</code>); the old <code>config.json</code> is migrated automatically. Settings are saved a second after the last change instead of on every keyboard update.</li><li>Fonts: Noto Sans / Noto Sans Mono (the old Segoe UI / Consolas don't exist on Linux).</li><li>Single-instance check uses a Unix socket in <code>$XDG_RUNTIME_DIR</code> instead of TCP port 65432.</li><li>Charging mode changes need one password prompt instead of up to two, run without freezing the window, and read back the real state afterwards.</li></ul>
+<h4>Added</h4>
+<ul><li>Themes: Phrolova, Shorekeeper, Encore and MaoMao (next to Miku, Teto and Neru), with matching colour presets.</li><li><strong>Home Assistant link:</strong> pushes battery, charging mode, power profile and keyboard state; accepts keyboard commands (effect, colour(s), brightness, speed, profile) over HTTP with a token. Configured in Settings and applied without restarting. Example HA package in <code>examples/home-assistant/</code>.</li><li>Power profile (Fn+Q mode) and time estimate in the battery card; "Held by Conservation Mode" instead of a bare "Not charging".</li><li><code>--hidden</code> (start in the tray) and <code>--verbose</code> (log to the terminal) launch options.</li><li><code>tools/make_icon_font.py</code> to add icons.</li><li>Home Assistant commands for <strong>charging mode</strong> and <strong>power profile</strong> (Fn+Q), plus example scripts for per-zone colours and animation speed.</li><li><code>extras/99-legion-control-power.rules</code>: optional udev rule so the <code>power</code> group can change charging mode and power profile without a password prompt.</li></ul>
+<h4>Fixed</h4>
+<ul><li>With no zone selected, the colour picker, presets and recent colours silently recoloured <strong>zone 4</strong> (a <code>-1</code> index). They now apply to all zones, as the README always described.</li><li><strong>Gradient Z1 → Z4</strong> referenced a widget that never existed and did nothing visible until the next refresh.</li><li>The <strong>hue bar</strong> was drawn 150 px tall in a 180 px slot, so picking on it chose the wrong hue.</li><li>The <strong>keyboard preview was clipped</strong> on the right at normal window sizes (fixed 500 px drawing, fixed button spacing).</li><li>With Live preview on, the selection blink sent a USB packet every 600 ms <strong>even with no zone selected</strong>.</li><li>The colour square was rebuilt pixel by pixel in Python on every mouse movement (63,000 pixels); it now uses PIL gradients and is cached per hue.</li><li>The battery refresh rebuilt the keyboard image and icons every second.</li><li>Errors were swallowed by bare <code>except: pass</code> everywhere; USB and settings errors are now logged and shown in the status line.</li><li>The tray's Exit touched Tk from the tray thread.</li></ul>
+<h4>Removed</h4>
+<ul><li>The bundled <code>CTkColorPicker</code> library (imported but no longer used).</li></ul>
+<h3>Version 2.1.0, 2026-01-11</h3>
+<h4>Added</h4>
+<ul><li><strong>Portable Launch System</strong>: - Added <code>run.sh</code> entry point script that automatically handles dependency management. - Implemented self-building Virtual Environment (<code>venv</code>) support to comply with PEP 668 (externally managed environments) on modern Linux distributions (Arch, Fedora, Ubuntu 24.04+). - <code>run.sh</code> now uses <code>--system-site-packages</code> to ensure proper integration with system-level GTK/AppIndicator libraries for tray icon support.</li><li><strong>Easy Installer</strong>: Added <code>install.sh</code> to automatically generate and register the <code>.desktop</code> file for the current location.</li><li><strong>Requirements</strong>: Added <code>requirements.txt</code> for transparent dependency tracking.</li></ul>
+<h4>Changed</h4>
+<ul><li><strong>Tray Icon</strong>: Updated the system tray icon to be a static <strong>Gold/Yellow Lightning Bolt</strong> (⚡ style, #FFD700), decoupling it from the dynamic UI theme color for better visibility and consistency.</li><li><strong>Documentation</strong>: Updated <code>README.md</code> to reflect the new installation and launch methods (<code>./run.sh</code> instead of <code>python3 ...</code>), simplifying the process for end-users.</li></ul>
+<h4>Fixed</h4>
+<ul><li><strong>System Tray Menu</strong>: Resolved an issue where the tray icon right-click menu would not appear on some GNOME configurations by ensuring the virtual environment can access system GObject Introspection libraries.</li><li><strong>Launch Failures</strong>: Fixed startup crashes on systems with strict Python package management policies by isolating dependencies.</li></ul></div></details>
+<!-- changelog:end -->
+    </div>
+</section>
+
+<!-- ============================================================== help -->
+<section id="help">
+    <h2>Help</h2>
+
+    <details>
+        <summary>It says "Keyboard lighting controller not found"</summary>
+        <div>
+            <p>The lighting rule from step 2 isn't active yet. Install it, then run
+                <code>sudo udevadm trigger</code> or restart. <code>lsusb | grep 048d:c9</code> should list the
+                lighting chip; if it lists nothing, your laptop has no RGB chip the app knows.</p>
+        </div>
+    </details>
+    <details>
+        <summary>Every charging or power change asks for my password</summary>
+        <div><p>That's the default, because those settings are root-only. Step 3 removes the prompt. Check you're in
+            the group with <code>id -nG</code>, and log out and back in after adding yourself.</p></div>
+    </details>
+    <details>
+        <summary>Some switches I expected are missing</summary>
+        <div><p>Touchpad, Windows key, overdrive, Hybrid mode and the fan readings come from the LenovoLegionLinux
+            module (step 4). Always-on USB and Fn Lock need the kernel's <code>ideapad_acpi</code> driver. The app
+            only shows what your laptop offers.</p></div>
+    </details>
+    <details>
+        <summary>The favourites key (Fn+F9) stopped working after installing the module</summary>
+        <div>
+            <p>The module takes over Lenovo's Fn-key events but only passes some on. This rule gives the keys back
+                and leaves the rest to the module:</p>
+<pre><code>cd ~/.local/share/legion-control/current
+sudo install -m 644 extras/99-legion-control-fnkeys.rules /etc/udev/rules.d/
+sudo udevadm control --reload &amp;&amp; sudo modprobe -r legion_laptop &amp;&amp; sudo modprobe legion_laptop</code></pre>
+        </div>
+    </details>
+    <details>
+        <summary>There's no tray icon on GNOME</summary>
+        <div><p>GNOME needs the AppIndicator and KStatusNotifierItem Support extension. KDE Plasma and most other
+            desktops show it without anything extra.</p></div>
+    </details>
+    <details>
+        <summary>The Expressive design doesn't open</summary>
+        <div><p>It needs PySide6 6.9 or newer. If those packages are missing or broken, the app opens the classic
+            design and says so. Run <code>legion-control --verbose</code> in a terminal to see why, and include
+            that output if you <a href="#report">report it</a>.</p></div>
+    </details>
+    <details>
+        <summary>How do I uninstall it?</summary>
+        <div>
+<pre><code>rm -rf ~/.local/share/legion-control ~/.local/bin/legion-control
+rm -f ~/.local/share/applications/legion-controller.desktop ~/.config/autostart/legion-controller.desktop</code></pre>
+            <p>Your settings are in <code>~/.config/legion-control</code>; delete that too for a clean slate. The
+                udev rules are in <code>/etc/udev/rules.d/</code> and start with <code>99-legion-control</code>.</p>
+        </div>
+    </details>
+    <details>
+        <summary>Does it work on Windows?</summary>
+        <div><p>No, it's Linux only. On Windows, use <a href="https://github.com/BartoszCichecki/LenovoLegionToolkit">Lenovo Legion Toolkit</a>,
+            which this app is modelled on.</p></div>
+    </details>
+</section>
+
+<!-- ============================================================== report -->
+<section id="report">
+    <h2>Report a problem or an idea</h2>
+    <p>Reports go to GitHub issues. The app fills in your laptop's model, keyboard type, distribution and kernel,
+        and never your user or computer name.</p>
+
+    <div class="report">
+        <div>
+            <h3>A problem or an idea</h3>
+            <p>In the app: <strong>System&nbsp;→ Report something</strong>. In the classic design it's under the
+                information button. Or open an issue yourself:</p>
+            <a class="button" href="https://github.com/Eagle10021/Legion-Controller/issues/new/choose"><i class="icon" aria-hidden="true">&#xF03CC;</i>Open an issue</a>
+        </div>
+        <div>
+            <h3>Your per-key keyboard</h3>
+            <p>Painting single keys needs a map of your model's key codes. In the app, choose
+                <strong>System&nbsp;→ Report something&nbsp;→ My per-key keyboard</strong>: it lights one key at a
+                time for you to name, then opens the form with the report copied. From a terminal:</p>
+<pre><code>~/.local/share/legion-control/current/keyboard-report.sh --identify</code></pre>
+            <a class="button" href="https://github.com/Eagle10021/Legion-Controller/issues/new?template=per-key-keyboard.yml"><i class="icon" aria-hidden="true">&#xF03CC;</i>Send a keyboard report</a>
+        </div>
+    </div>
+</section>
+
+<footer>
+    <p>Legion Control by Arshdeep Sahota. Free software, <a href="https://github.com/Eagle10021/Legion-Controller">source on GitHub</a>.</p>
+    <p>Not affiliated with or endorsed by Lenovo; "Legion" names the supported laptops. Text in Legion Sans (Google Sans Flex, SIL Open Font License), icons from
+        Material Design Icons.</p>
+</footer>
+
+</div>
+</main>
+
+<script src="site.js"></script>
+</body>
+</html>

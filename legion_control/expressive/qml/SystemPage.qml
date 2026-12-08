@@ -14,6 +14,50 @@ ColumnLayout {
     }
 
     Card {
+        title: "Updates"
+        glyph: "update"
+        lobes: 7
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Label {
+                    text: "Version " + (app.update ? app.update.current : "")
+                    font.pixelSize: 16
+                    font.weight: Font.Bold
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    color: md.surfaceVariantText
+                    font.pixelSize: 13
+                    text: !app.update ? "" : app.update.state ? app.update.state
+                          : app.update.available ? "Version " + app.update.version + " is available."
+                          : "Checks GitHub for new releases twice a day."
+                }
+            }
+            Btn {
+                visible: !!(app.update && app.update.available)
+                tone: "filled"; glyph: "download"; text: "Update"
+                onClicked: updateSheet.open()
+            }
+            Btn {
+                tone: "tonal"; glyph: "refresh"; text: "Check now"
+                enabled: !(app.update && app.update.busy)
+                onClicked: api.checkUpdate()
+            }
+        }
+        SwitchRow {
+            title: "Check for updates automatically"
+            hint: "Asks GitHub for the latest version shortly after start and twice a day. Only the version number is fetched; nothing about this laptop is sent."
+            active: !!(app.update && app.update.autoCheck)
+            onFlipped: value => api.setAutoUpdateCheck(value)
+        }
+    }
+
+    Card {
         title: "System information"
         glyph: "information-outline"
         lobes: 12

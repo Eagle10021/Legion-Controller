@@ -26,18 +26,23 @@ Item {
         return points
     }
 
+    // The empty track: a plain rounded bar, so it always spans the full width (a path kept its old length
+    // when the bar resized). It starts after a small gap behind the filled part, or at the left edge at 0.
+    Rectangle {
+        readonly property real start: bar.value > 0.001 ? Math.min(bar.filled + 14, bar.width - bar.thickness / 2)
+                                                         : bar.thickness / 2
+        x: start - bar.thickness / 2
+        width: Math.max(bar.thickness, bar.width - x)
+        height: bar.thickness
+        radius: bar.thickness / 2
+        anchors.verticalCenter: parent.verticalCenter
+        color: md.secondaryContainer
+    }
+
     Shape {
+        visible: bar.value > 0.001
         anchors.fill: parent
         preferredRendererType: Shape.CurveRenderer
-        ShapePath {
-            strokeColor: md.secondaryContainer
-            strokeWidth: bar.thickness
-            fillColor: "transparent"
-            capStyle: ShapePath.RoundCap
-            startX: Math.min(bar.filled + 14, bar.width - bar.thickness / 2)
-            startY: bar.height / 2
-            PathLine { x: bar.width - bar.thickness / 2; y: bar.height / 2 }
-        }
         ShapePath {
             strokeColor: bar.color
             strokeWidth: bar.thickness
