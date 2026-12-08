@@ -5,6 +5,6 @@
 # Check your groups with `id -nG`; change "power" below to a group you're in (e.g. wheel) if needed.
 ACTION=="add|bind", SUBSYSTEM=="platform", DRIVER=="ideapad_acpi", \
   RUN+="/bin/sh -c 'for f in /sys%p/conservation_mode /sys%p/rapid_charge /sys/firmware/acpi/platform_profile; do [ -e $$f ] && chgrp power $$f && chmod g+w $$f; done'"
-# Kernels from 6.17 on: the charging mode is the battery's charge_types (Fast / Standard / Long_Life)
+# Newer kernels (7.3, for one): the charging mode is the battery's charge_types (Fast / Standard / Long_Life)
 ACTION=="add|change", SUBSYSTEM=="power_supply", KERNEL=="BAT*", ATTR{charge_types}=="*", \
   RUN+="/bin/sh -c 'f=/sys%p/charge_types; [ -e $$f ] && chgrp power $$f && chmod g+w $$f'"

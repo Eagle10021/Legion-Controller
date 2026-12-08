@@ -17,6 +17,8 @@
 - The app's behaviour moved from `app.py` into `controller.py`, shared by both designs; the keyboard geometry moved to `keyboard_layout.py`.
 
 ### Fixed
+- **Charging modes on new kernels:** kernel 7.3 removed `ideapad_acpi`'s `conservation_mode` and `rapid_charge` files, so the charging buttons disappeared. The modes now come from the battery's `charge_types` (`Fast`, `Standard`, `Long_Life`) when the kernel has it, and the old files are still used on older kernels. The udev rule in `extras/` covers `charge_types` too.
+- **Rapid Charge (Fast) now works:** earlier kernels had no driver for it here (no `rapid_charge` file, and `acpi_call` isn't installed), so only Normal and Conservation were offered. Kernel 7.3's battery `charge_types` includes `Fast`, so Rapid Charge is available for the first time.
 - **System information was out of date:** the kernel (and every other detail) came from a cache that was filled once and never refreshed, and an old `sys_info_cache.json` in the app folder brought it back after the cache was deleted. The window now reads everything from the system each time it opens and again every few seconds while open. Only the RAM speed (which needs a password to read) is cached, and it is asked for again if the installed memory changes.
 
 ## [3.0.0] - 2026-10-23

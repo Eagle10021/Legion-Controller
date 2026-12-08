@@ -90,7 +90,7 @@ class LedController:
 
 class PowerController:
     """
-    Conservation mode and Rapid Charge. Kernels from 6.17 on offer them as the battery's charge_types
+    Conservation mode and Rapid Charge. Newer kernels (7.3, for one) offer them as the battery's charge_types
     (Fast / Standard / Long_Life, where ideapad_acpi no longer has conservation_mode); older ones through
     ideapad_acpi sysfs, with an acpi_call fallback for Rapid Charge.
     The sysfs files are root-only, so writes go through a single pkexec call per change.

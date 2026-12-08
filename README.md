@@ -92,9 +92,10 @@ Conservation, Rapid Charge and the power profile (Fn+Q) are files under `/sys`, 
 ```bash
 sudo install -m 644 extras/99-legion-control-power.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=platform --action=add
+sudo udevadm trigger --subsystem-match=power_supply --action=change
 ```
 
-Rapid Charge needs the kernel's `rapid_charge` file or the `acpi_call` module; without either, only Normal and Conservation are shown.
+On newer kernels (7.3, for one) the charging modes are the battery's `charge_types` (`Fast`, `Standard`, `Long_Life`), and all three are shown. Older kernels use `ideapad_acpi`'s `conservation_mode`; there Rapid Charge needs the kernel's `rapid_charge` file or the `acpi_call` module, and without either only Normal and Conservation are shown.
 
 ## Home Assistant
 
