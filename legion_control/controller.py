@@ -1183,7 +1183,7 @@ class Controller:
     def _loaf_restored(self, error):
         self._structure_busy = False
         self.set_status(f"Couldn't put Senko_Loaf.png back: {error}" if error
-                        else "Senko_Loaf.png is back. Structural integrity restored.")
+                        else "Senko Loaf is back. Structural integrity restored.")
         self.refresh_structure()
         self.refresh_system_rows()
 

@@ -1,0 +1,66 @@
+# Publishes a GitHub release when a push to main carries a version with no release yet.
+# The version comes from legion_control/__init__.py; the notes come from that version's
+# CHANGELOG.md section ("## [3.2.0] - 2026-12-08"). The tag points at the pushed commit,
+# so the release's files are exactly the ones the app's integrity check compares against.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - legion_control/__init__.py
+      - CHANGELOG.md
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the version and its changelog section
+        id: info
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+          src = open("legion_control/__init__.py").read()
+          m = re.search(r'^__version__ = "(\d+\.\d+\.\d+)"', src, re.M)
+          if not m:
+              sys.exit("No __version__ = \"X.Y.Z\" in legion_control/__init__.py")
+          version = m.group(1)
+          log = open("CHANGELOG.md").read()
+          head = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n", log, re.M)
+          if not head:
+              sys.exit(f"CHANGELOG.md has no '## [{version}] - date' section; add one to release {version}.")
+          rest = log[head.end():]
+          end = re.search(r"^## \[", rest, re.M)
+          notes = (rest[:end.start()] if end else rest).strip()
+          if not notes:
+              sys.exit(f"The CHANGELOG.md section for {version} is empty.")
+          open("release-notes.md", "w").write(notes + "\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"version={version}\n")
+          PY
+
+      - name: Publish the release if it does not exist yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.info.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "v$VERSION is already released; nothing to do."
+            exit 0
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null; then
+            echo "Tag v$VERSION exists without a release; publishing the release for it."
+            gh release create "v$VERSION" --verify-tag --title "$VERSION" --notes-file release-notes.md
+          else
+            gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --notes-file release-notes.md
+          fi

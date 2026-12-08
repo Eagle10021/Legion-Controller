@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.2.1] - 2026-12-08
+### Changed
+- **Structural support:** the app now says "Senko Loaf is holding the app up". The file name, `Senko_Loaf.png`, only appears when the file is missing, along with how to put it back.
+
 ## [3.2.0] - 2026-12-08
 ### Added
 - **Structural support:** `images/Senko_Loaf.png` is now load-bearing, and the face of an integrity check. System → Structural support (classic: the information window) compares every file of the app with its release on GitHub (git hashes from the release tag; a fork is checked against its own releases) and reports changed, missing or added files. It runs once by itself for each new installed version, quietly unless something differs; git checkouts are skipped. If the loaf is missing, the app says so once, explains how to put it back, and **Put it back** downloads it from the release and checks its hash first. The website's Help has a command that does the same check without running any of the app's code, and its footer rests on the loaf too.

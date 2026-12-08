@@ -1123,7 +1123,8 @@ class LegionApp(Controller, ctk.CTk):
             return
         s = self.structure_state()
         head = ("Structural support: Senko_Loaf.png is missing. " + s["hint"] if not s["present"]
-                else f"Structural support: Senko_Loaf.png ({'a fork: ' + s['repo'] if s['fork'] else 'holding'})")
+                else "Structural support: Senko Loaf is holding up a fork (" + s["repo"] + ")" if s["fork"]
+                else "Structural support: Senko Loaf is holding the app up")
         body = "Asking GitHub…" if s["busy"] else s["summary"]
         lines = [head, body] + s["details"][:6]
         label.configure(text="\n".join(lines), text_color="#ff8a80" if not s["present"] or (s["checked"] and not s["ok"])

@@ -105,9 +105,9 @@ ColumnLayout {
                     text: !app.structure ? ""
                           : !app.structure.present ? "Senko_Loaf.png is missing"
                           : app.structure.checked && !app.structure.ok
-                            ? "Senko_Loaf.png found cracks: this copy differs from the release"
-                          : app.structure.fork ? "Senko_Loaf.png is holding up a fork (" + app.structure.repo + ")"
-                          : "Senko_Loaf.png is holding the app up"
+                            ? "Senko Loaf found cracks: this copy differs from the release"
+                          : app.structure.fork ? "Senko Loaf is holding up a fork (" + app.structure.repo + ")"
+                          : "Senko Loaf is holding the app up"
                 }
                 Label {
                     Layout.fillWidth: true

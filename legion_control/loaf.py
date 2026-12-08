@@ -162,7 +162,7 @@ def status():
     """The System -> Information value."""
     if not present():
         return "Missing. Structural integrity compromised (System › Structural support puts it back)"
-    base = "Senko_Loaf.png, holding"
+    base = "Senko Loaf is holding the app up"
     if is_fork():
         base += f"; fork of Legion Control ({repo()})"
     if last_result and not last_result["error"]:
