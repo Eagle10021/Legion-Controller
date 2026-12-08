@@ -119,8 +119,26 @@ ColumnLayout {
             current: app.chargeMode
             onPicked: value => api.setChargeMode(value)
         }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: app.chargeLimit !== ""
+            spacing: 16
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Label { text: "Charge limit"; font.pixelSize: 15 }
+                Hint { text: "Set by your laptop's firmware: charging stops at this level." }
+            }
+            Dropdown {
+                field: true
+                options: ["50 %", "55 %", "60 %", "65 %", "70 %", "75 %", "80 %", "85 %", "90 %", "95 %", "100 %"]
+                current: app.chargeLimit
+                onPicked: value => api.setChargeLimit(value)
+            }
+        }
         Hint {
-            text: "Conservation keeps the battery around 60-80 % for a longer life; Rapid charges faster. "
+            text: "Conservation stops charging at your laptop's firmware limit (about 60 % on a Legion 5 Gen 6) for a "
+                  + "longer life; Rapid charges faster. "
                   + "Changing it may ask for your password."
         }
     }
@@ -138,5 +156,59 @@ ColumnLayout {
             onPicked: value => api.setPowerProfile(value)
         }
         Hint { text: "The same modes as Fn+Q. Changing it may ask for your password." }
+    }
+
+    Card {
+        title: "Laptop"
+        glyph: "laptop"
+        lobes: 6
+        Repeater {
+            model: app.deviceToggles
+            SwitchRow {
+                required property var modelData
+                title: modelData.label
+                hint: modelData.hint
+                active: app.toggleStates[modelData.key] === true
+                enabled: app.toggleStates[modelData.key] !== null && app.toggleStates[modelData.key] !== undefined
+                onFlipped: value => api.setDeviceToggle(modelData.key, value)
+            }
+        }
+        SwitchRow {
+            visible: app.micMuted === true || app.micMuted === false
+            title: "Microphone"
+            hint: "Mutes or unmutes the default microphone."
+            active: app.micMuted === false
+            onFlipped: value => api.setMicMuted(!value)
+        }
+    }
+
+    Card {
+        title: "Display"
+        glyph: "monitor"
+        lobes: 5
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 16
+            visible: app.refreshRates.length > 1
+            Label { Layout.fillWidth: true; text: "Built-in screen refresh rate"; font.pixelSize: 15 }
+            Segmented {
+                size: 48
+                minimum: 84
+                options: app.refreshRates
+                current: app.refreshRate
+                onPicked: value => api.setRefreshRate(value)
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 16
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Label { text: "Turn off the screens"; font.pixelSize: 15 }
+                Hint { text: "They come back when you move the mouse or press a key." }
+            }
+            Btn { glyph: "monitor-off"; text: "Turn off"; onClicked: api.screensOff() }
+        }
     }
 }

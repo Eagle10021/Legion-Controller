@@ -1,0 +1,4 @@
+# Legion Control: keyboard lighting without a password, for every Legion lighting chip (ITE 048d:c9xx).
+# 4-zone keyboards are driven over USB, per-key ("Spectrum") keyboards over hidraw.
+SUBSYSTEM=="usb", ATTR{idVendor}=="048d", ATTR{idProduct}=="c9??", MODE="0666"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="048d", ATTRS{idProduct}=="c9??", MODE="0666"

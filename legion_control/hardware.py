@@ -1,24 +1,31 @@
-"""Hardware access: the 4-zone keyboard (ITE 8295 over USB) and the ideapad_acpi charging controls."""
+"""Hardware access: keyboard lighting (4-zone, per-key or white) and the ideapad_acpi charging controls."""
 import logging
 import os
 import re
 import subprocess
 
-import usb.core
+try:
+    import usb.core
+except ImportError:          # only the 4-zone keyboard needs pyusb; the keyboard report runs without it
+    usb = None
 
 log = logging.getLogger(__name__)
 
 
 class LedController:
     """
-    Talks to the Lenovo Legion lighting chip (ITE 8295) with raw USB control transfers.
-    Needs write access to the USB device (udev rule: idVendor 048d, idProduct c965, MODE 0666).
+    Talks to the Lenovo Legion 4-zone lighting chip (ITE 8295 and its relatives, 048d:c9xx) with raw USB
+    control transfers. Needs write access to the USB device (udev rule: idVendor 048d, idProduct c9??, MODE 0666).
     """
     VENDOR = 0x048D
     PRODUCT = 0xC965
     EFFECT = {"static": 1, "breath": 3, "wave": 4, "hue": 6, "off": 1}
+    kind = "rgb4"
 
-    def __init__(self):
+    def __init__(self, product=None):
+        self.PRODUCT = product or self.PRODUCT
+        if usb is None:
+            raise RuntimeError("pyusb is not installed")
         self.device = usb.core.find(idVendor=self.VENDOR, idProduct=self.PRODUCT)
         if self.device is None:
             log.warning("Keyboard lighting controller %04x:%04x not found", self.VENDOR, self.PRODUCT)
@@ -88,6 +95,269 @@ class LedController:
             return False
 
 
+def _rgb(color):
+    """'RRGGBB' or 'r,g,b' to an (r, g, b) tuple; black when unreadable."""
+    color = (color or "").strip().lower()
+    if re.match(r"^[0-9a-f]{6}$", color):
+        return tuple(int(color[i:i + 2], 16) for i in (0, 2, 4))
+    parts = [p.strip() for p in color.split(",")]
+    if len(parts) == 3 and all(p.isdigit() for p in parts):
+        return tuple(max(0, min(255, int(p))) for p in parts)
+    return 0, 0, 0
+
+
+class SpectrumController:
+    """
+    The per-key ("Spectrum") lighting chip of newer Legions, over hidraw feature reports (protocol as in Lenovo
+    Legion Toolkit). It takes the same requests as the 4-zone controller: the four zones are the keyboard split
+    into four column bands. Plain colours and the app's own effects are streamed as live colours (the chip's
+    Aurora mode), so the keyboard's memory is only written when a firmware effect actually changes.
+    """
+    kind = "spectrum"
+    HEAD, SIZE = 0x07, 960
+    OP = {"compat": 0xD1, "key_count": 0xC4, "key_page": 0xC5, "set_profile": 0xC8, "profile": 0xCA,
+          "set_effect": 0xCB, "effect": 0xCC, "brightness": 0xCD, "set_brightness": 0xCE,
+          "aurora": 0xD0, "bitmap": 0xA1}
+    ALL_KEYS = 0x65
+    AURORA_SYNC, RAINBOW_WAVE, COLOR_PULSE, SMOOTH = 13, 2, 4, 6
+    LEVELS = {1: 5, 2: 9}              # low / high brightness on the chip's 0-9 scale
+
+    def __init__(self, path):
+        self.path = path
+        self.fd = None
+        self.zones = [[], [], [], []]
+        self.extra = []
+        self._aurora = None            # the profile streaming is running on
+        self._written = None           # the last effect description written, to skip identical writes
+        self._brightness = None
+        try:
+            self.fd = os.open(path, os.O_RDWR)
+            if self._ask(self.OP["compat"])[4] != 0:
+                raise OSError("the chip reports it is not compatible")
+            self._read_key_map()
+        except OSError as e:
+            log.warning("Per-key keyboard %s not usable: %s", path, e)
+            if self.fd is not None:
+                os.close(self.fd)
+            self.fd = None
+
+    @property
+    def available(self):
+        return self.fd is not None
+
+    # ---------------------------------------------------------------- feature reports
+    @staticmethod
+    def _ioc(nr, size):
+        return (3 << 30) | (size << 16) | (ord("H") << 8) | nr      # _IOC(_IOC_READ | _IOC_WRITE, 'H', nr, size)
+
+    def _set(self, payload):
+        import fcntl
+        buf = bytearray(self.SIZE)
+        buf[:len(payload)] = payload
+        fcntl.ioctl(self.fd, self._ioc(0x06, self.SIZE), bytes(buf))
+
+    def _ask(self, op, *args):
+        import fcntl
+        self._set(bytes([self.HEAD, op, 0xC0, 0x03, *args]))
+        buf = bytearray(self.SIZE)
+        buf[0] = self.HEAD
+        fcntl.ioctl(self.fd, self._ioc(0x07, self.SIZE), buf, True)
+        return bytes(buf)
+
+    def _read_key_map(self):
+        count = self._ask(self.OP["key_count"], 7)
+        height, width = count[5], count[6]
+        self.width, self.height, self.grid = width, height, []
+        columns = {}
+        for row in range(height):
+            page = self._ask(self.OP["key_page"], 7, row)
+            self.grid.append([int.from_bytes(page[6 + x * 3 + 1:6 + x * 3 + 3], "little") for x in range(width)])
+            for x, code in enumerate(self.grid[-1]):
+                if code:
+                    columns.setdefault(x, []).append(code)
+        for x, codes in columns.items():
+            self.zones[min(3, x * 4 // max(1, width))] += codes
+        page = self._ask(self.OP["key_page"], 8, 0)
+        self.extra = [c for c in (int.from_bytes(page[6 + x * 3 + 1:6 + x * 3 + 3], "little") for x in range(width))
+                      if c]
+        log.info("Per-key keyboard: %d x %d, %d keys", width, height, sum(map(len, self.zones)) + len(self.extra))
+
+    def _profile(self):
+        return self._ask(self.OP["profile"])[4] or 1
+
+    # ---------------------------------------------------------------- reading the keyboard (for reports)
+    def brightness(self):
+        return self._ask(self.OP["brightness"])[4]
+
+    def profile_effects(self, profile):
+        """A profile's effects as stored on the chip: [(raw bytes, summary dict)], parsed as in Lenovo Legion Toolkit."""
+        data = self._ask(self.OP["effect"], profile)
+        effects, i, last = [], 7, 1
+        while i + 15 <= len(data):
+            number = data[i]
+            if number < last:
+                break
+            last = number
+            start = i
+            kind, speed, clockwise, direction, color_mode = data[i + 3], data[i + 5], data[i + 7], data[i + 9], data[i + 11]
+            i += 14
+            colors = [data[i + 1 + 3 * c:i + 4 + 3 * c].hex() for c in range(data[i])]
+            i += 1 + 3 * data[i]
+            if i >= len(data):
+                break
+            keys = [int.from_bytes(data[i + 1 + 2 * k:i + 3 + 2 * k], "little") for k in range(data[i])]
+            i += 1 + 2 * data[i]
+            effects.append((bytes(data[start:i]), {"type": kind, "speed": speed, "clockwise": clockwise,
+                                                    "direction": direction, "color_mode": color_mode,
+                                                    "colors": colors, "keys": keys}))
+        return effects
+
+    def restore_profile(self, profile, effects):
+        """Writes back effects read by profile_effects()."""
+        body = bytearray([self.HEAD, self.OP["set_effect"], 0, 0x03, profile, 1, 1])
+        for raw, _ in effects:
+            body += raw
+        body[2] = len(body) % 255
+        self._set(bytes(body))
+        self._written = None
+        self._set(bytes([self.HEAD, self.OP["set_profile"], 0xC0, 0x03, profile]))
+
+    def light_keys(self, colors, default=(0, 0, 0)):
+        """Live colours for single keys: {key code: (r, g, b)}; every other key gets default."""
+        if self._aurora is None:
+            self._stream([default] * 4)
+        codes = [c for row in self.grid for c in row if c] + self.extra
+        items = [(code, colors.get(code, default)) for code in codes]
+        per_report = (self.SIZE - 4) // 5
+        for start in range(0, len(items), per_report):
+            body = bytearray([self.HEAD, self.OP["bitmap"], 0xC0, 0x03])
+            for code, (r, g, b) in items[start:start + per_report]:
+                body += code.to_bytes(2, "little") + bytes((r, g, b))
+            self._set(bytes(body))
+
+    def stop_live(self):
+        if self._aurora is not None:
+            self._set(bytes([self.HEAD, self.OP["aurora"], 0xC0, 0x03, 2, self._aurora]))
+            self._aurora = None
+
+    # ---------------------------------------------------------------- the 4-zone interface
+    def build_control_string(self, effect, colors=None, speed=1, brightness=1, wave_direction=None):
+        return {"effect": effect, "colors": [_rgb(c) for c in (colors or [])][:4], "speed": max(1, min(3, speed)),
+                "brightness": self.LEVELS.get(brightness, 9), "direction": (wave_direction or "LTR").upper()}
+
+    def send_control_string(self, data):
+        if not self.available:
+            return False
+        try:
+            if data["effect"] == "off":
+                self._set_brightness(0)
+                return True
+            self._set_brightness(data["brightness"])
+            if data["effect"] == "static":
+                self._stream(data["colors"])
+            else:
+                self._firmware_effect(data)
+            return True
+        except OSError as e:
+            log.error("Writing to the per-key keyboard failed: %s", e)
+            return False
+
+    def _set_brightness(self, level):
+        if level != self._brightness:
+            self._set(bytes([self.HEAD, self.OP["set_brightness"], 0xC0, 0x03, level]))
+            self._brightness = level
+
+    def _write_effects(self, profile, effects):
+        """effects: [(type, speed, direction, colours, keys)] as one profile description."""
+        body = bytearray([self.HEAD, self.OP["set_effect"], 0, 0x03, profile, 1, 1])
+        for number, (kind, speed, direction, colors, keys) in enumerate(effects, 1):
+            color_mode = 2 if colors else (1 if kind in (self.COLOR_PULSE, self.SMOOTH) else 0)
+            body += bytes([number, 0x06, 0x01, kind, 0x02, speed, 0x03, 0, 0x04, direction, 0x05, color_mode,
+                           0x06, 0x00, len(colors)])
+            for c in colors:
+                body += bytes(c)
+            body.append(len(keys))
+            for k in keys:
+                body += k.to_bytes(2, "little")
+        body[2] = len(body) % 255
+        if bytes(body) != self._written:
+            self._set(bytes(body))
+            self._written = bytes(body)
+
+    def _stream(self, colors):
+        colors = (colors + [(0, 0, 0)] * 4)[:4]
+        if self._aurora is None:
+            profile = self._profile()
+            self._write_effects(profile, [(self.AURORA_SYNC, 0, 0, [], [self.ALL_KEYS])])
+            self._set(bytes([self.HEAD, self.OP["aurora"], 0xC0, 0x03, 1, profile]))
+            self._aurora = profile
+        items = [(code, colors[zone]) for zone, codes in enumerate(self.zones) for code in codes]
+        average = tuple(sum(c[i] for c in colors) // 4 for i in range(3))
+        items += [(code, average) for code in self.extra]
+        per_report = (self.SIZE - 4) // 5
+        for start in range(0, len(items), per_report):
+            body = bytearray([self.HEAD, self.OP["bitmap"], 0xC0, 0x03])
+            for code, (r, g, b) in items[start:start + per_report]:
+                body += code.to_bytes(2, "little") + bytes((r, g, b))
+            self._set(bytes(body))
+
+    def _firmware_effect(self, data):
+        if self._aurora is not None:
+            self._set(bytes([self.HEAD, self.OP["aurora"], 0xC0, 0x03, 2, self._aurora]))
+            self._aurora = None
+        profile = self._profile()
+        speed, effect = data["speed"], data["effect"]
+        if effect == "wave":
+            effects = [(self.RAINBOW_WAVE, speed, 3 if data["direction"] == "RTL" else 4, [], [self.ALL_KEYS])]
+        elif effect == "hue":
+            effects = [(self.SMOOTH, speed, 0, [], [self.ALL_KEYS])]
+        else:                                                      # breath: each zone pulses in its colour
+            effects = [(self.COLOR_PULSE, speed, 0, [data["colors"][i]], self.zones[i])
+                       for i in range(min(4, len(data["colors"]))) if self.zones[i]]
+        self._write_effects(profile, effects)
+        self._set(bytes([self.HEAD, self.OP["set_profile"], 0xC0, 0x03, profile]))
+
+
+class WhiteBacklight:
+    """
+    A white keyboard backlight, through UPower (no password needed). Takes the 4-zone requests: any lit
+    colour turns it on at the chosen level, black or "off" turns it off.
+    """
+    kind = "white"
+
+    def __init__(self, levels):
+        self.levels = levels
+        self._sent = None
+
+    available = True
+
+    def build_control_string(self, effect, colors=None, speed=1, brightness=1, wave_direction=None):
+        return 0 if effect == "off" else min(self.levels, brightness)
+
+    def send_control_string(self, level):
+        if level == self._sent:
+            return True
+        result = subprocess.run(["busctl", "--system", "call", "org.freedesktop.UPower",
+                                 "/org/freedesktop/UPower/KbdBacklight", "org.freedesktop.UPower.KbdBacklight",
+                                 "SetBrightness", "i", str(level)], capture_output=True, text=True)
+        if result.returncode != 0:
+            log.error("Setting the keyboard backlight failed: %s", result.stderr.strip())
+            return False
+        self._sent = level
+        return True
+
+
+def lighting_controller(kind, detail):
+    """The controller for what model.lighting() found, or None."""
+    if kind == "spectrum":
+        return SpectrumController(detail)
+    if kind == "rgb4":
+        return LedController(detail)
+    if kind == "white":
+        return WhiteBacklight(detail)
+    return None
+
+
 class PowerController:
     """
     Conservation mode and Rapid Charge. Newer kernels (7.3, for one) offer them as the battery's charge_types
@@ -100,6 +370,9 @@ class PowerController:
 
     def __init__(self):
         self.charge_types_path = self._find_charge_types()
+        # A firmware charge limit (charge_control_end_threshold), offered by some laptops' batteries; not this
+        # Legion 5 Gen 6, whose Conservation limit is fixed
+        self.limit_path = self._find_battery_file("charge_control_end_threshold")
         self.conservation_path = self._find("conservation_mode")
         self.rapid_path = self._find("rapid_charge")
         self.has_acpi_call = os.path.exists("/proc/acpi/call")
@@ -109,6 +382,42 @@ class PowerController:
             offered = self._charge_types()[0]
             self.has_conservation = "Long_Life" in offered
             self.has_rapid = "Fast" in offered
+
+    @staticmethod
+    def _find_battery_file(name):
+        base = "/sys/class/power_supply"
+        if os.path.isdir(base):
+            for entry in sorted(os.listdir(base)):
+                path = os.path.join(base, entry, name)
+                if entry.startswith("BAT") and os.path.exists(path):
+                    return path
+        return None
+
+    def get_limit(self):
+        """The firmware charge limit in %, or None when the battery has none."""
+        if not self.limit_path:
+            return None
+        try:
+            with open(self.limit_path) as f:
+                return int(f.read().strip())
+        except (OSError, ValueError):
+            return None
+
+    def set_limit(self, percent):
+        if not self.limit_path or not 20 <= int(percent) <= 100:
+            return False
+        value = str(int(percent))
+        try:
+            with open(self.limit_path, "w") as f:
+                f.write(value)
+        except PermissionError:
+            result = subprocess.run(["pkexec", "sh", "-c", f"echo {value} > {_shq(self.limit_path)}"],
+                                    capture_output=True, text=True)
+            if result.returncode != 0:
+                log.warning("Changing the charge limit was cancelled or failed: %s", result.stderr.strip())
+        except OSError as e:
+            log.error("Changing the charge limit failed: %s", e)
+        return self.get_limit() == int(percent)
 
     @staticmethod
     def _find_charge_types():

@@ -1,16 +1,21 @@
 """Hosts the shared Controller in a Qt Quick window: timers, tray icon and everything the QML pages show."""
 import base64
 import io
+import json
 import logging
 import os
 import secrets
 import signal
+import threading
 
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Slot
 from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QIcon, QImage, QPixmap
 from PySide6.QtQml import QQmlApplicationEngine, QQmlPropertyMap
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 
+from .. import automations as auto
+from .. import dashboard
+from .. import sensors as sensor_mod
 from .. import effects as fx
 from .. import keyboard_layout as kb
 from .. import logo as logo_art
@@ -127,6 +132,7 @@ class ExpressiveApp(Controller):
         self.refresh_logo()
         self.start()
         self.after(3000, self.scheme_loop)
+        self.after(1000, self.sensors_loop)
         self.qt.styleHints().colorSchemeChanged.connect(lambda *_: self.apply_scheme())
         self.qt.aboutToQuit.connect(self.close_once)  # also covers logging out
         if not hidden:
@@ -235,7 +241,8 @@ class ExpressiveApp(Controller):
         self.store.put(shownColors=["#" + c for c in shown], ringBright=bool(self.blink_on))
 
     def refresh_charge_modes(self):
-        self.store.put(chargeMode=self.charge_mode)
+        limit = self.power.get_limit()
+        self.store.put(chargeMode=self.charge_mode, chargeLimit=f"{limit} %" if limit else "")
 
     def refresh_follow_pill(self):
         self.store.put(follow=bool(self.pref_follow.get()), followSource=self.follow_source)
@@ -273,6 +280,53 @@ class ExpressiveApp(Controller):
             attentionColor=self.attention_color, flashColor="#" + self.flash_color(),
             phoneEnabled=bool(self.conf["phone"]["enabled"]), phoneStatus=self.phone_status_text())
 
+    def refresh_devices(self):
+        d = self.device_state
+        self.store.put(toggleStates=dict(d["toggles"]), micMuted=d["mic_muted"],
+                       refreshRates=[{"value": r, "label": f"{r} Hz"} for r in d["rates"]],
+                       refreshRate=d["rate"] if d["rate"] is not None else -1,
+                       resolutions=[r.replace("x", " × ") for r in d["resolutions"]],
+                       resolution=(d["resolution"] or "").replace("x", " × "),
+                       scales=[f"{round(v * 100)} %" for v in dashboard.SCALES],
+                       scale=f"{round(d['scale'] * 100)} %" if d["scale"] else "",
+                       dgpuState=d["dgpu"] or "")
+        self.refresh_home()
+
+    def refresh_home(self):
+        lay = self.home_layout()
+        used = {k for g in lay["groups"] for k in g["items"]}
+        groups = []
+        for g in lay["groups"]:
+            items = [dashboard.describe(k, self) for k in g["items"]]
+            groups.append({"name": g["name"], "items": [i for i in items if i["available"]], "all": items})
+        spare = [dashboard.describe(k, self) for k in dashboard.ITEMS if k not in used]
+        self.store.put(homeSensors=bool(lay["sensors"]), homeGroups=groups,
+                       homeSpare=[i for i in spare if i["available"]])
+
+    def sensors_loop(self):
+        """Readings for the Home page, only while it is on screen."""
+        if getattr(self, "_home_active", False) and self.window is not None and self.window.isVisible() \
+                and self.home_layout()["sensors"] and not getattr(self, "_sensing", False):
+            self._sensing = True
+            if not hasattr(self, "_sensors"):
+                self._sensors = sensor_mod.Sensors()
+
+            def work():
+                data = self._sensors.sample()
+                self.call_soon(lambda: (setattr(self, "_sensing", False), self.store.put(sensorData=data)))
+
+            threading.Thread(target=work, daemon=True).start()
+        self.after(1500, self.sensors_loop)
+
+    def refresh_automations(self):
+        rules = json.loads(json.dumps(self.automations))
+        for rule in rules:
+            rule["when"] = auto.describe_trigger(rule.get("trigger") or {})
+            rule["summary"] = auto.describe_rule(rule)
+            for step in rule.get("steps") or []:
+                step["text"] = auto.describe_step(step)
+        self.store.put(automations=rules)
+
     def refresh_home_assistant(self):
         ha = self.conf["home_assistant"]
         self.store.put(ha={key: ha[key] for key in ("enabled", "url", "token", "listen", "port", "command_token")},
@@ -300,9 +354,19 @@ class ExpressiveApp(Controller):
             keyRects=[[*key, zone] for key, zone in zip(kb.KEYS, kb.KEY_ZONES)], keyboardBody=[list(p) for p in kb.BODY],
             zoneBands=[list(band) for band in kb.ZONE_BANDS], keyboardSize=[kb.LAYOUT_W, kb.LAYOUT_H],
             status="", statusSerial=0, pickerSerial=0, pairingPhone="", pairingCode="", systemRows=[],
-            systemLoading=False, logo="")
+            systemLoading=False, logo="",
+            deviceToggles=self.device_toggles,
+            model=self.model, lightingKind=self.lighting_kind or "",
+            autoTriggers=[{"value": key, "label": label, "icon": icon} for key, label, icon in auto.TRIGGERS],
+            autoStepTypes=[{"value": key, "label": label} for key, label in auto.STEP_TYPES],
+            dayNames=auto.DAY_NAMES, sensorData={},
+            chargeModeNames=[m for m, _l, _i in CHARGE_MODES
+                             if m == "Normal Charging" or (m == "Conservation Mode" and self.power.has_conservation)
+                             or (m == "Rapid Charge" and self.power.has_rapid)])
 
     def publish_all(self):
+        self.refresh_devices()
+        self.refresh_automations()
         self.refresh_controls()
         self.refresh_charge_modes()
         self.refresh_follow_pill()
@@ -459,6 +523,80 @@ class Api(QObject):
     def setPowerProfile(self, profile):
         self.app.set_power_profile(profile)
         self.app.after(1500, self.app.show_battery)
+
+    # laptop switches, display, microphone
+    @Slot(str, bool)
+    def setDeviceToggle(self, key, on):
+        self.app.set_device_toggle(key, on)
+
+    @Slot(int)
+    def setRefreshRate(self, hz):
+        self.app.set_refresh_rate(hz)
+
+    @Slot(str)
+    def setChargeLimit(self, text):
+        self.app.set_charge_limit(int(text.rstrip(" %")))
+
+    @Slot(str)
+    def setResolution(self, text):
+        self.app.set_resolution(text.replace(" × ", "x"))
+
+    @Slot(str)
+    def setScale(self, text):
+        self.app.set_scale(float(text.rstrip(" %")) / 100)
+
+    # Home page
+    @Slot(bool)
+    def homeActive(self, on):
+        self.app._home_active = on
+
+    @Slot(str, str, int)
+    def homeMove(self, group, key, delta):
+        self.app.home_move(group, key, delta)
+
+    @Slot(str, str)
+    def homeRemove(self, group, key):
+        self.app.home_remove(group, key)
+
+    @Slot(str, str)
+    def homeAdd(self, group, key):
+        self.app.home_add(group, key)
+
+    @Slot(bool)
+    def homeSensors(self, on):
+        self.app.home_set_sensors(on)
+
+    @Slot()
+    def homeReset(self):
+        self.app.home_reset()
+
+    @Slot(bool)
+    def setMicMuted(self, muted):
+        self.app.set_mic_muted(muted)
+
+    @Slot()
+    def screensOff(self):
+        self.app.turn_screens_off()
+
+    # automations
+    @Slot(str, result=str)
+    def addAutomation(self, trigger):
+        return self.app.add_automation(trigger)["id"]
+
+    @Slot("QVariant")
+    def saveAutomation(self, rule):
+        rule = rule.toVariant() if hasattr(rule, "toVariant") else rule
+        keep = {k: rule[k] for k in ("id", "name", "enabled", "trigger", "steps") if k in rule}
+        keep["steps"] = [{k: v for k, v in step.items() if k != "text"} for step in keep.get("steps") or []]
+        self.app.update_automation(json.loads(json.dumps(keep)))
+
+    @Slot(str)
+    def deleteAutomation(self, rule_id):
+        self.app.delete_automation(rule_id)
+
+    @Slot(str)
+    def runAutomation(self, rule_id):
+        self.app.run_automation_now(rule_id)
 
     # profiles
     @Slot(str)

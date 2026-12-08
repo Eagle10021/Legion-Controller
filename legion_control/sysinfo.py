@@ -94,7 +94,8 @@ def display_rows(info):
         shown["CPU"] = f"{shown.get('CPU', '')} @ {shown['CPU Speed']}"
     if shown.get("RAM Speed"):
         shown["Memory"] = f"{shown.get('Memory', '')} @ {shown['RAM Speed']}"
-    rows = [(k, shown[k]) for k in ["User", "Hostname", "OS", "Kernel", "Device", "Model ID", "BIOS", "CPU", "Memory"]
+    rows = [(k, shown[k]) for k in ["User", "Hostname", "OS", "Kernel", "Device", "Generation", "Model ID", "BIOS",
+                                     "Keyboard", "Legion module", "CPU", "Memory"]
             if shown.get(k)]
     rows += [(k, v) for k, v in shown.items() if k.startswith("GPU")]
     return rows

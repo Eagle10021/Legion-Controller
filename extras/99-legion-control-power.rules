@@ -1,10 +1,15 @@
-# Optional: let members of the "power" group change the charging mode and the power profile without a
-# password prompt (Legion Control's buttons and its Home Assistant commands then apply instantly).
+# Optional: let members of the "power" group change the charging mode, the power profile and the laptop switches
+# (Always-on USB, Fn Lock, camera) without a password prompt (Legion Control's buttons, automations and its
+# Home Assistant commands then apply instantly).
 # Install:  sudo install -m 644 extras/99-legion-control-power.rules /etc/udev/rules.d/
 #           sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=platform --action=add
 # Check your groups with `id -nG`; change "power" below to a group you're in (e.g. wheel) if needed.
 ACTION=="add|bind", SUBSYSTEM=="platform", DRIVER=="ideapad_acpi", \
-  RUN+="/bin/sh -c 'for f in /sys%p/conservation_mode /sys%p/rapid_charge /sys/firmware/acpi/platform_profile; do [ -e $$f ] && chgrp power $$f && chmod g+w $$f; done'"
+  RUN+="/bin/sh -c 'for f in /sys%p/conservation_mode /sys%p/rapid_charge /sys%p/usb_charging /sys%p/fn_lock /sys%p/camera_power /sys/firmware/acpi/platform_profile; do [ -e $$f ] && chgrp power $$f && chmod g+w $$f; done'"
 # Newer kernels (7.3, for one): the charging mode is the battery's charge_types (Fast / Standard / Long_Life)
 ACTION=="add|change", SUBSYSTEM=="power_supply", KERNEL=="BAT*", ATTR{charge_types}=="*", \
-  RUN+="/bin/sh -c 'f=/sys%p/charge_types; [ -e $$f ] && chgrp power $$f && chmod g+w $$f'"
+  RUN+="/bin/sh -c 'for f in /sys%p/charge_types /sys%p/charge_control_end_threshold; do [ -e $$f ] && chgrp power $$f && chmod g+w $$f; done'"
+# LenovoLegionLinux module (legion_laptop), when installed: touchpad, Windows key, display overdrive, fans at full
+# speed and Hybrid mode (gsync, applies after a restart)
+ACTION=="add|bind", SUBSYSTEM=="platform", DRIVER=="legion", \
+  RUN+="/bin/sh -c 'for f in /sys%p/touchpad /sys%p/winkey /sys%p/overdrive /sys%p/fan_fullspeed /sys%p/gsync; do [ -e $$f ] && chgrp power $$f && chmod g+w $$f; done'"

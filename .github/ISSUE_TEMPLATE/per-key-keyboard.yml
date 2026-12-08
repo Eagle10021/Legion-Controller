@@ -1,0 +1,57 @@
+name: Per-key keyboard report
+description: Send in what your per-key RGB Legion keyboard reports, to help add per-key colours.
+title: "Per-key keyboard: <your model, e.g. Legion 7 16IAX7>"
+labels: ["per-key keyboard"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping. In the Legion-Controller folder, run:
+
+        ```bash
+        ./keyboard-report.sh              # read-only, takes a second
+        ./keyboard-report.sh --identify   # optional: lights one key at a time and you type its label
+        ```
+
+        Both save `~/legion-keyboard-report.json`. It holds the laptop model, BIOS version, kernel version and what the keyboard chip reports; no user name, host name or anything personal. `--identify` puts your keyboard's own lighting back when it ends, and you can stop with `q` and carry on later.
+  - type: input
+    id: model
+    attributes:
+      label: Laptop model
+      description: As on the sticker or in the report, for example "Legion 7 16IAX7 (82TD)".
+    validations:
+      required: true
+  - type: dropdown
+    id: layout
+    attributes:
+      label: Keyboard layout
+      options:
+        - US / ANSI (Enter is one row tall)
+        - ISO (tall Enter, extra key next to left Shift)
+        - JIS (Japanese)
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: identified
+    attributes:
+      label: Did you name the keys with --identify?
+      options:
+        - Yes, all of them
+        - Some of them
+        - No, just the read-only report
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: Paste the whole contents of ~/legion-keyboard-report.json here (`cat ~/legion-keyboard-report.json`).
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Lights that are not keys (light bar, logo, vents), keys that didn't light, or a photo of the keyboard.

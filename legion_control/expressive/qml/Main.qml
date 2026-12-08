@@ -7,8 +7,11 @@ Window {
 
     property int page: 0
     readonly property var pages: [
-        {label: "Lighting", icon: "keyboard-variant", file: "LightingPage.qml"},
+        {label: "Home", icon: "view-dashboard-outline", file: "HomePage.qml"},
+        {label: "Lighting", icon: "keyboard-variant",
+         file: app.lightingKind === "rgb4" || app.lightingKind === "spectrum" ? "LightingPage.qml" : "BacklightPage.qml"},
         {label: "Power", icon: "battery-heart-variant", file: "PowerPage.qml"},
+        {label: "Automations", icon: "calendar-clock", file: "AutomationsPage.qml"},
         {label: "Settings", icon: "cog", file: "SettingsPage.qml"},
         {label: "System", icon: "information-outline", file: "SystemPage.qml"}]
 
@@ -217,7 +220,7 @@ Window {
                     text: app.haStatus === "Off" ? "HA off" : app.haStatus === "Connected" ? "HA connected"
                         : app.haStatus === "Connecting" ? "HA connecting" : "HA error"
                     tip: "Home Assistant link (click for settings)"
-                    onClicked: window.show_page(2)
+                    onClicked: window.show_page(4)
                 }
             }
         }

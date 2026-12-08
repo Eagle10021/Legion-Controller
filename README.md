@@ -1,8 +1,22 @@
 # Legion Control
 
-Keyboard lighting, battery and charging control for Lenovo Legion laptops with a 4-zone RGB keyboard, for Linux. Built and tested on a **Legion 5 15ACH6H (Gen 6)** with KDE Plasma on Wayland; GNOME works too.
+Keyboard lighting, battery, charging and laptop controls for Lenovo Legion laptops on Linux, with automations and a dashboard like Lenovo Legion Toolkit's. It detects the model and keyboard (4-zone RGB, per-key RGB or white) and only shows what the laptop has. Built and tested on a **Legion 5 15ACH6H (Gen 6)** with KDE Plasma on Wayland; GNOME works too.
 
 ![Legion Control in the Material 3 Expressive design](images/preview.png)
+
+## Contents
+
+* [Two designs](#two-designs) · [Features](#features)
+* [Install](#install)
+  1. [Get the app and run it](#install)
+  2. [Material 3 Expressive design](#material-3-expressive-design-optional) (optional)
+  3. [Lighting access](#lighting-access-required) (required for the keyboard)
+  4. [Charging and switch permissions](#charging-mode-permissions) (optional, skips password prompts)
+  5. [LenovoLegionLinux module](#lenovolegionlinux-module-optional) (optional, adds the extra switches and fan sensors)
+  6. [App menu entry](#app-menu-entry)
+* [Supported laptops](#supported-laptops) · [Per-key keyboard reports](#have-a-per-key-keyboard-send-in-a-report)
+* [Home Assistant](#home-assistant) · [Phone app](#phone-app) · [Settings and files](#settings-and-files)
+* [Project layout](#project-layout) · [Credits](#credits) · [License](#license)
 
 ## Two designs
 
@@ -14,7 +28,7 @@ Legion Control has two looks with the same features, settings and profiles. Swit
 | Switch it off with the **Expressive** toggle. | Switch to the new one with the **New design** toggle. |
 | ![Expressive design, light](images/expressive-light.png) | ![Classic design](images/classic.png) |
 
-The Expressive design groups everything into four pages (Lighting, Power, Settings and System), with shape-morphing buttons, spring animations, a wavy charging bar and a floating toolbar. It also adds power profile buttons (Quiet, Balanced, Performance) on the Power page.
+The Expressive design groups everything into six pages (Home, Lighting, Power, Automations, Settings and System), with shape-morphing buttons, spring animations, a wavy charging bar and a floating toolbar. It also adds power profile buttons (Quiet, Balanced, Performance) on the Power page.
 
 ![Expressive design, Power page](images/expressive-power.png)
 
@@ -30,7 +44,18 @@ The Expressive design groups everything into four pages (Lighting, Power, Settin
 
 **Battery and power**
 * Charge, condition (capacity vs. design), wattage, time estimate and the current power profile (Fn+Q).
-* **Charging mode:** Normal, **Conservation** (holds the battery around 60-80 % for a longer life) and **Rapid Charge** where the kernel supports it.
+* **Charging mode:** Normal, **Conservation** (stops charging at the limit your laptop's firmware sets, about 60 % on a Legion 5 Gen 6, for a longer life; where the firmware lets you choose that limit, a **Charge limit** menu appears) and **Rapid Charge** where the kernel supports it.
+
+**Laptop and display** (the switches Lenovo Legion Toolkit has on Windows)
+* **Always-on USB** (charge devices while the laptop sleeps or is off), **Fn Lock** and the **camera**, where the kernel's `ideapad_acpi` offers them.
+* **Microphone** mute, the built-in screen's **refresh rate** (60 / 165 Hz on the 15ACH6H) and **turn off the screens** (KDE Plasma).
+
+**Home page** (Expressive design)
+* Laid out like Lenovo Legion Toolkit's dashboard: CPU and GPU sensors, then **Power** (power mode, battery mode, Always-on USB), **Graphics** (Hybrid mode, discrete GPU state), **Display** (refresh rate, resolution, scale, overdrive, screens off) and **Other** (microphone, touchpad, Fn Lock, Windows key). **Edit dashboard** hides, moves and adds items.
+
+**Automations**
+* Like Legion Toolkit's: when the **charger is plugged in or unplugged**, the **lid opens or closes**, at a **time of day** (chosen days) or when the app starts, run a list of steps: power profile, charging mode, a lighting profile or keyboard off, refresh rate, a laptop switch, or the microphone.
+* Each one can be switched off, run by hand or edited, in both designs (Expressive: the Automations page; classic: Laptop & Display → Automations). They run while the app is open, including from the tray.
 
 **App**
 * Seven themes: Miku, Teto, Neru, Phrolova, Shorekeeper, Encore and MaoMao. The Expressive design builds a full Material colour scheme from any of them, adds **Piggy Pink** and **Pinky Promise**, and defaults to **Material You** (your desktop's accent colour).
@@ -46,6 +71,17 @@ git clone https://github.com/Eagle10021/Legion-Controller.git
 cd Legion-Controller
 ./run.sh            # first run creates a venv and installs requirements.txt
 ```
+
+The app installs its own Python packages, but not system pieces: those need root, so they are steps below. In short:
+
+| Step | Needed for | Without it |
+| :--- | :--- | :--- |
+| [Lighting access](#lighting-access-required) | Keyboard lighting | The keyboard can't be controlled |
+| [Charging and switch permissions](#charging-mode-permissions) | Charging modes, power modes, laptop switches | A password prompt on each change |
+| [LenovoLegionLinux module](#lenovolegionlinux-module-optional) | Touchpad, Windows key, overdrive, full-speed fans, Hybrid mode, fan and EC temperature sensors | Those items are hidden |
+| [App menu entry](#app-menu-entry) | Starting from the app menu | Start it with `./run.sh` |
+
+System → Information shows the detected model, keyboard and whether the module is loaded.
 
 ### Material 3 Expressive design (optional)
 
@@ -63,18 +99,36 @@ Then turn on **New design** in the header. Material You colours are read from KD
 
 `./run.sh --classic` or `./run.sh --expressive` uses that design for one start, whatever is saved. If the new window can't load, the app opens the classic one and says so.
 
-### USB access (required)
+### Lighting access (required)
 
-The lighting controller is a USB device, and Linux only lets root write to it by default. Add a udev rule once:
+The lighting chip is a USB device, and Linux only lets root write to it by default. Install the udev rule once; it covers every Legion lighting chip (ITE `048d:c9xx`), 4-zone and per-key:
 
 ```bash
-lsusb | grep -i "Integrated Technology Express"   # note the ID after 048d:, usually c965
-echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="048d", ATTR{idProduct}=="c965", MODE="0666"' \
-  | sudo tee /etc/udev/rules.d/99-kblight.rules
+sudo install -m 644 extras/99-legion-control-lighting.rules /etc/udev/rules.d/
 sudo udevadm control --reload-rules && sudo udevadm trigger
 ```
 
-If your `lsusb` shows a different product ID, use it in the rule and in `LedController.PRODUCT` (`legion_control/hardware.py`).
+### Supported laptops
+
+The app reads the model from the firmware (for example *Legion 5 Gen 6, 15ACH6H, machine type 82JU*) and finds the keyboard the same way Lenovo Legion Toolkit does, then only shows what that laptop has:
+
+* **4-zone RGB** keyboards (most Legion 5 and 5 Pro, LOQ and IdeaPad Gaming): everything on the Lighting page.
+* **Per-key RGB** ("Spectrum") keyboards (Legion 7 and 7i, Legion 5 Pro and Pro 7 from Gen 7 on, among others): the same Lighting page, with the four zones as four column bands of the keyboard. Plain colours and the app's own effects are sent as live colours, so the keyboard's memory is only written when a firmware effect changes. Per-key painting of single keys is not offered yet. *Built from Lenovo Legion Toolkit's protocol and tested against a simulated chip; reports from real per-key keyboards are welcome.*
+* **White backlight:** Off, Low and High, through UPower.
+* Power modes, charging modes, the charge limit, the laptop switches and the sensors each appear only when the laptop's firmware or the LenovoLegionLinux module offers them.
+
+System → Information lists the detected generation, keyboard type and whether the Legion module is loaded.
+
+#### Have a per-key keyboard? Send in a report
+
+Per-key colours (painting single keys) need to know which of the chip's key codes is which key, and that differs between models. If your Legion has a per-key keyboard, please run:
+
+```bash
+./keyboard-report.sh              # read-only: model, chip and key grid
+./keyboard-report.sh --identify   # optional: lights one key at a time, you type what is printed on it
+```
+
+Then open a [per-key keyboard report](https://github.com/Eagle10021/Legion-Controller/issues/new?template=per-key-keyboard.yml) and paste `~/legion-keyboard-report.json`. The report holds no personal details. `--identify` puts your own lighting back when it ends; `q` stops it, and running it again carries on where you left off.
 
 ### App menu entry
 
@@ -85,15 +139,29 @@ If your `lsusb` shows a different product ID, use it in the rule and in `LedCont
 
 These create a `.desktop` file pointing at this folder; run them again if you move it. `./run.sh --hidden` starts straight to the tray (handy for autostart).
 
-### Charging mode permissions
+### LenovoLegionLinux module (optional)
 
-Conservation, Rapid Charge and the power profile (Fn+Q) are files under `/sys`, writable only by root, so changing them shows a password prompt (one per change). To skip the prompt, install the optional udev rule, which lets the `power` group write them (check `id -nG`; edit the group in the file if you're not in `power`):
+The touchpad and Windows key switches, display overdrive, fans at full speed, Hybrid mode and the embedded controller's temperature and fan readings come from the [LenovoLegionLinux](https://github.com/johnfanv2/LenovoLegionLinux) kernel module (`legion_laptop`). It only loads on the Legion models it supports ([list](https://github.com/johnfanv2/LenovoLegionLinux#pushpin-supported-models)). Install it through DKMS: on Arch from the AUR as [`lenovolegionlinux-dkms-git`](https://aur.archlinux.org/packages/lenovolegionlinux-dkms-git) (for example `yay -S lenovolegionlinux-dkms-git`), elsewhere by following [its install guide](https://github.com/johnfanv2/LenovoLegionLinux#package-installation). Then load it at boot with `enable_platformprofile=0` so power modes stay with the kernel's own driver:
 
 ```bash
+echo legion-laptop | sudo tee /etc/modules-load.d/legion-laptop.conf
+echo "options legion_laptop enable_platformprofile=0" | sudo tee /etc/modprobe.d/legion-laptop.conf
+```
+
+Without it, those items are simply not shown.
+
+### Charging mode permissions
+
+Conservation, Rapid Charge, the power profile (Fn+Q) and the laptop switches (Always-on USB, Fn Lock, camera) are files under `/sys`, writable only by root, so changing them shows a password prompt (one per change). To skip the prompt, install the optional udev rule, which lets the `power` group write them (check `id -nG`; edit the group in the file if you're not in `power`):
+
+```bash
+sudo usermod -aG power "$USER"      # if you're not in the power group yet; log out and back in after
 sudo install -m 644 extras/99-legion-control-power.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=platform --action=add
 sudo udevadm trigger --subsystem-match=power_supply --action=change
 ```
+
+The rule also covers the LenovoLegionLinux module's switches, so install it after the module (or run the `trigger` lines again).
 
 On newer kernels (7.3, for one) the charging modes are the battery's `charge_types` (`Fast`, `Standard`, `Long_Life`), and all three are shown. Older kernels use `ideapad_acpi`'s `conservation_mode`; there Rapid Charge needs the kernel's `rapid_charge` file or the `acpi_call` module, and without either only Normal and Conservation are shown.
 
@@ -139,6 +207,8 @@ To switch local AI engines from the phone, add `ai_engines` to the `phone` secti
 | `legion_control/hardware.py` | USB packets for the ITE 8295 lighting chip; charging mode through `ideapad_acpi` |
 | `legion_control/effects.py` | Software effects, frame by frame |
 | `legion_control/battery.py` | Battery readings from `/sys/class/power_supply` |
+| `legion_control/devices.py` | Laptop switches (`ideapad_acpi`), refresh rate and screens off (`kscreen-doctor`), microphone (`wpctl`), charger and lid state |
+| `legion_control/automations.py` | Automation triggers, matching and step descriptions |
 | `legion_control/widgets.py` | Classic design's keyboard drawing, colour picker and icons |
 | `legion_control/keyboard_layout.py` | Key positions and zones of the keyboard drawing |
 | `legion_control/themes.py` | Themes and colour presets: one line each |
@@ -148,7 +218,7 @@ To switch local AI engines from the phone, add `ai_engines` to the `phone` secti
 | `tools/make_icon_font.py` | Rebuilds the icon font: `python3 tools/make_icon_font.py new-icon-name` |
 | `tools/make_ui_font.py` | Rebuilds the text font |
 | `examples/home-assistant/` | Home Assistant package |
-| `extras/` | Optional udev rule for password-free charging mode and power profile changes |
+| `extras/` | Optional udev rule for password-free charging mode, power profile and laptop switch changes |
 | `l5p-kbl/` | Reference implementation the USB code is based on |
 
 **Other models:** the keyboard drawing in `keyboard_layout.py` (`_legion5_gen6_keys`) is measured from the Legion 5 Gen 6 keyboard. The lighting works on any 4-zone Legion with the same controller; if your layout differs, the key rectangles and `_ZONE_SPLITS` are the only things to change.

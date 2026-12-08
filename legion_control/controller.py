@@ -25,6 +25,9 @@ import threading
 import time
 
 from . import attention
+from . import automations as auto
+from . import dashboard
+from . import devices
 from . import battery as batt
 from . import effects as fx
 from . import launch
@@ -34,7 +37,8 @@ from . import themes as T
 from . import wallpaper as wp
 from .desktop import AIEngines
 from .ha_link import HALink
-from .hardware import (LedController, PowerController, platform_profile_choices, read_platform_profile,
+from . import model
+from .hardware import (LedController, PowerController, lighting_controller, platform_profile_choices, read_platform_profile,
                        set_platform_profile)
 from .phone_api import PhoneAPI
 from .util import hex_to_rgb, rgb_to_hex
@@ -58,11 +62,13 @@ class Controller:
         self.app_dir = app_dir
 
         # Hardware
+        self.model = model.describe()
         try:
-            self.led = LedController()
+            self.led = lighting_controller(*model.lighting())
         except Exception as e:  # pyusb backend missing etc.
-            log.error("USB init failed: %s", e)
+            log.error("Keyboard lighting init failed: %s", e)
             self.led = None
+        self.lighting_kind = self.led.kind if self.led and self.led.available else None
         self.power = PowerController()
         self.battery_path = batt.find_battery()
 
@@ -114,6 +120,14 @@ class Controller:
         self._loading = True
         self._ui_calls = queue.Queue()  # work from background threads, run on the UI thread by command_loop
 
+        # Laptop switches, display and microphone (devices.py) and automations (automations.py)
+        self.automations = self.conf["automations"]
+        self.device_state = {"toggles": {}, "rates": [], "rate": None, "mic_muted": None, "resolutions": [],
+                             "resolution": None, "scale": None, "dgpu": None}
+        self.device_toggles = devices.available_toggles()
+        self._watcher = None
+        self._devices_busy = False
+
         self.ha = HALink(self.conf["home_assistant"])
         self._phone_state = None  # refreshed on the UI thread, read by the API's threads
         self.phone = self.new_phone_api()
@@ -131,6 +145,8 @@ class Controller:
         self.after(4000, self.wall_follow_loop)
         self.after(3000, self.material_follow_loop)
         self.after(500, self.phone_loop)
+        self.after(300, self.devices_loop)
+        self.after(1500, self.automation_loop)
         attention.start_service(self.attention)
         self.pref_attention.trace_add("write", lambda *_: self.sync_attention_watcher())
         self.sync_attention_watcher()
@@ -631,6 +647,194 @@ class Controller:
 
         threading.Thread(target=work, daemon=True).start()
 
+    # ------------------------------------------------------------------ laptop switches, display, microphone
+    def devices_loop(self):
+        """Re-read the switches every few seconds: Fn+Esc, the mic key and other tools change them too."""
+        self.read_devices()
+        self.after(4000, self.devices_loop)
+
+    def read_devices(self, rates=False):
+        if self._devices_busy:
+            return
+        self._devices_busy = True
+        want_rates = rates or not self.device_state["rates"]
+
+        def work():
+            state = {"toggles": {t["key"]: devices.read_toggle(t["key"]) for t in self.device_toggles},
+                     "mic_muted": devices.mic_muted(), "dgpu": devices.dgpu_state()}
+            if want_rates:
+                info = devices.display_info()
+                state.update(rates=info.get("rates", []), rate=info.get("rate"),
+                             resolutions=info.get("resolutions", []), resolution=info.get("resolution"),
+                             scale=info.get("scale"))
+            self.call_soon(lambda: self._devices_read(state))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _devices_read(self, state):
+        self._devices_busy = False
+        if {k: v for k, v in self.device_state.items() if k in state} != state:
+            self.device_state.update(state)
+            self.refresh_devices()
+
+    def _device_work(self, fn, done_text, rates=False):
+        """Runs a device change off the UI thread (it may ask for a password), then re-reads the state."""
+        def work():
+            ok = fn()
+            self.call_soon(lambda: (self.set_status(done_text if ok else "Not changed"),
+                                    self.read_devices(rates=rates)))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def set_device_toggle(self, key, on):
+        label = next((t["label"] for t in self.device_toggles if t["key"] == key), key)
+        self.device_state["toggles"][key] = on   # show it at once; the re-read corrects it if it didn't take
+        self.refresh_devices()
+        self._device_work(lambda: devices.set_toggle(key, on), f"{label} {'on' if on else 'off'}")
+
+    def set_refresh_rate(self, hz):
+        self._device_work(lambda: devices.set_refresh_rate(int(hz)), f"Built-in screen at {int(hz)} Hz", rates=True)
+
+    def set_resolution(self, text):
+        self._device_work(lambda: devices.set_resolution(text), f"Built-in screen at {text}", rates=True)
+
+    def set_scale(self, scale):
+        self._device_work(lambda: devices.set_scale(scale), f"Scale {round(float(scale) * 100)} %", rates=True)
+
+    # ------------------------------------------------------------------ Home page layout (Expressive design)
+    def home_layout(self):
+        return dashboard.layout(self.conf)
+
+    def _save_home(self, lay):
+        self.conf["dashboard"] = lay
+        self.save_now()
+        self.refresh_home()
+
+    def home_move(self, group, key, delta):
+        lay = self.home_layout()
+        for g in lay["groups"]:
+            if g["name"] == group and key in g["items"]:
+                i = g["items"].index(key)
+                j = max(0, min(len(g["items"]) - 1, i + delta))
+                g["items"].insert(j, g["items"].pop(i))
+        self._save_home(lay)
+
+    def home_remove(self, group, key):
+        lay = self.home_layout()
+        for g in lay["groups"]:
+            if g["name"] == group and key in g["items"]:
+                g["items"].remove(key)
+        self._save_home(lay)
+
+    def home_add(self, group, key):
+        lay = self.home_layout()
+        for g in lay["groups"]:
+            if key in g["items"]:
+                g["items"].remove(key)
+        for g in lay["groups"]:
+            if g["name"] == group:
+                g["items"].append(key)
+        self._save_home(lay)
+
+    def home_set_sensors(self, on):
+        lay = self.home_layout()
+        lay["sensors"] = bool(on)
+        self._save_home(lay)
+
+    def home_reset(self):
+        self._save_home(json.loads(json.dumps(dashboard.DEFAULT)))
+
+    def set_mic_muted(self, muted):
+        self._device_work(lambda: devices.set_mic_muted(muted), "Microphone muted" if muted else "Microphone on")
+
+    def turn_screens_off(self):
+        devices.screens_off()
+
+    # ------------------------------------------------------------------ automations
+    def automation_loop(self):
+        if self._watcher is None:
+            self._watcher = auto.Watcher()
+        try:
+            for kind, detail in self._watcher.poll():
+                for rule in list(self.automations):
+                    if auto.matches(rule, kind, detail):
+                        self.run_automation(rule)
+        except Exception:
+            log.exception("Automation check failed")
+        self.after(2000, self.automation_loop)
+
+    def run_automation(self, rule):
+        """Runs a rule's steps: lighting and profiles here, the slower device changes one after another in a thread."""
+        slow = []
+        for step in rule.get("steps") or []:
+            kind, value = step.get("type"), step.get("value")
+            if kind == "lighting":
+                if value == "off":
+                    self.effect = "off"
+                    self.refresh_controls()
+                    self.apply_settings()
+                    self.schedule_save()
+                    self.publish_ha()
+                elif value in self.profiles:
+                    self.load_profile(value)
+            elif kind == "power_profile" and value in platform_profile_choices():
+                self.set_power_profile(value)
+            elif kind == "charge_mode" and value in ("Normal Charging", "Conservation Mode", "Rapid Charge"):
+                self.set_charge_mode(value)
+            elif kind == "refresh_rate":
+                slow.append(lambda v=value: devices.set_refresh_rate(int(v)))
+            elif kind == "toggle":
+                slow.append(lambda k=step.get("key"), v=bool(value): devices.set_toggle(k, v))
+            elif kind == "mic":
+                slow.append(lambda v=bool(value): devices.set_mic_muted(v))
+        self.set_status(f"Automation: {auto.describe_trigger(rule.get('trigger') or {})}")
+        if slow:
+            def work():
+                for fn in slow:
+                    try:
+                        fn()
+                    except Exception:
+                        log.exception("Automation step failed")
+                self.call_soon(lambda: self.read_devices(rates=True))
+
+            threading.Thread(target=work, daemon=True).start()
+
+    def find_automation(self, rule_id):
+        return next((r for r in self.automations if r.get("id") == rule_id), None)
+
+    def add_automation(self, trigger="ac_on"):
+        rule = auto.new_rule(trigger)
+        self.automations.append(rule)
+        self.automations_changed()
+        return rule
+
+    def update_automation(self, rule):
+        """Replaces the stored rule with the same id (the editors send the whole rule back)."""
+        for i, r in enumerate(self.automations):
+            if r.get("id") == rule.get("id"):
+                self.automations[i] = rule
+                break
+        self.automations_changed()
+
+    def delete_automation(self, rule_id):
+        self.automations[:] = [r for r in self.automations if r.get("id") != rule_id]
+        self.automations_changed()
+
+    def run_automation_now(self, rule_id):
+        rule = self.find_automation(rule_id)
+        if rule:
+            self.run_automation({**rule, "trigger": {"type": "manual"}})
+            self.set_status("Ran the automation")
+
+    def automations_changed(self):
+        self.save_now()
+        self.refresh_automations()
+
+    def set_charge_limit(self, percent):
+        """The firmware's own charge limit, on laptops whose battery offers one."""
+        self._device_work(lambda: self.power.set_limit(percent), f"Charge limit {int(percent)} %")
+        self.after(1500, self.refresh_charge_modes)
+
     def _charge_mode_done(self, ok, mode):
         self.charge_mode = self.power.current_mode()
         self.refresh_charge_modes()
@@ -831,6 +1035,11 @@ class Controller:
                 self.sysinfo.pop(key, None)
         if self.sysinfo.get("RAM Speed"):
             info["RAM Speed"] = self.sysinfo["RAM Speed"]
+        m = self.model
+        if m.get("generation"):
+            info["Generation"] = f"Gen {m['generation']}" + (f" ({m['code']})" if m.get("code") else "")
+        info["Keyboard"] = m["lighting_label"] + (f" ({m['lighting_chip']})" if m.get("lighting_chip") else "")
+        info["Legion module"] = "Loaded" if m.get("legion_module") else "Not installed (some switches hidden)"
         return info
 
     def load_system_info(self, render, done):

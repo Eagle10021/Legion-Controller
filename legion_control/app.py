@@ -9,6 +9,7 @@ from tkinter import filedialog
 import customtkinter as ctk
 import pystray
 
+from . import automations as auto
 from . import effects as fx
 from . import launch
 from . import logo as logo_art
@@ -163,6 +164,7 @@ class LegionApp(Controller, ctk.CTk):
         right.grid(row=0, column=1, sticky="nsew")
         self.build_battery(left)
         self.build_profiles(left)
+        self.build_devices(left)
         self.build_lighting(right)
         self.build_color(right)
 
@@ -209,7 +211,16 @@ class LegionApp(Controller, ctk.CTk):
                               text_color="#aaaaaa", corner_radius=6, command=lambda m=mode: self.set_charge_mode(m))
             b.grid(row=0, column=i, sticky="ew", padx=2, pady=2)
             self.mode_btns[mode] = (b, ic)
-        self.label(body, "Conservation keeps the battery around 60-80 % for a longer life; Rapid charges faster. "
+        if self.power.limit_path:                 # only laptops whose firmware lets the limit be chosen
+            limit_row = ctk.CTkFrame(body, fg_color="transparent")
+            limit_row.pack(fill="x", pady=(8, 0))
+            self.label(limit_row, "Charge limit (firmware)", 12).pack(side="left")
+            self.limit_var = ctk.StringVar(value=f"{self.power.get_limit()} %")
+            self.option_menu(limit_row, variable=self.limit_var, values=[f"{v} %" for v in range(50, 101, 5)],
+                             width=100, height=28,
+                             command=lambda v: self.set_charge_limit(int(v.rstrip(" %")))).pack(side="right")
+        self.label(body, "Conservation stops charging at your laptop's firmware limit (about 60 % on a Legion 5 Gen 6) for a "
+                         "longer life; Rapid charges faster. "
                          "Changing it asks for your password.", 11, color=T.TEXT_DIM, wraplength=340,
                    justify="left").pack(anchor="w", pady=(8, 0))
 
@@ -228,6 +239,268 @@ class LegionApp(Controller, ctk.CTk):
                                               ("delete-outline", "Delete profile", self.delete_profile)]):
             row.grid_columnconfigure(i, weight=1, uniform="pbtn")
             self.icon_button(row, name, tip, cmd).grid(row=0, column=i, sticky="ew", padx=2)
+
+    def build_devices(self, parent):
+        """Laptop switches (Legion Toolkit's), the built-in screen's refresh rate and the automations window."""
+        card, body = self.card(parent, "LAPTOP & DISPLAY", "laptop")
+        card.pack(fill="x", pady=(0, 12))
+        self.device_switches = {}
+
+        def switch_row(key, text, tip, command):
+            row = ctk.CTkFrame(body, fg_color="transparent")
+            row.pack(fill="x", pady=2)
+            self.label(row, text, 12, color=T.TEXT).pack(side="left")
+            sw = ctk.CTkSwitch(row, text="", width=44)
+            sw.configure(command=lambda: command(bool(sw.get())))
+            sw.pack(side="right")
+            ToolTip(row, tip, self.font(10))
+            self.device_switches[key] = sw
+
+        for t in self.device_toggles:
+            switch_row(t["key"], t["label"], t["hint"], lambda on, k=t["key"]: self.set_device_toggle(k, on))
+        switch_row("__mic__", "Microphone", "Mutes or unmutes the default microphone.",
+                   lambda on: self.set_mic_muted(not on))
+
+        ctk.CTkFrame(body, height=1, fg_color="#2a2a2a").pack(fill="x", pady=10)
+        self.rate_row = ctk.CTkFrame(body, fg_color="transparent")   # shown once the screen's rates are known
+        self.label(self.rate_row, "Refresh rate", 12).pack(side="left")
+        self.rate_box = ctk.CTkFrame(self.rate_row, fg_color="#222", corner_radius=8, width=10, height=10)
+        self.rate_box.pack(side="right")
+        self.rate_btns, self._rates_shown = {}, None
+        actions = ctk.CTkFrame(body, fg_color="transparent")
+        actions.pack(fill="x", pady=(0, 0))
+        self._device_actions = actions
+        actions.grid_columnconfigure((0, 1), weight=1, uniform="act")
+        ctk.CTkButton(actions, text="Screens off", image=icon("monitor-off", "#d6d6d6", 16), compound="left",
+                      height=32, font=self.font(11, "bold"), fg_color=T.FIELD, hover_color=T.FIELD_HOVER,
+                      corner_radius=8, command=self.turn_screens_off).grid(row=0, column=0, sticky="ew", padx=(0, 3))
+        ctk.CTkButton(actions, text="Automations", image=icon("calendar-clock", "#d6d6d6", 16), compound="left",
+                      height=32, font=self.font(11, "bold"), fg_color=T.FIELD, hover_color=T.FIELD_HOVER,
+                      corner_radius=8, command=self.show_automations).grid(row=0, column=1, sticky="ew", padx=(3, 0))
+        self._auto_window = None
+
+    def refresh_home(self):
+        """The Home page belongs to the Expressive design."""
+
+    def refresh_devices(self):
+        if not hasattr(self, "device_switches"):
+            return
+        d, a = self.device_state, self.accent
+        states = dict(d["toggles"], __mic__=None if d["mic_muted"] is None else not d["mic_muted"])
+        for key, sw in self.device_switches.items():
+            value = states.get(key)
+            sw.configure(progress_color=a, state="disabled" if value is None else "normal")
+            (sw.select if value else sw.deselect)()
+        rates = list(d["rates"])
+        if rates != self._rates_shown:
+            self._rates_shown = rates
+            for b in self.rate_btns.values():
+                b.destroy()
+            self.rate_btns = {}
+            if len(rates) > 1:
+                self.rate_row.pack(fill="x", pady=(0, 10), before=self._device_actions)
+            else:
+                self.rate_row.pack_forget()
+            for i, hz in enumerate(rates):
+                b = ctk.CTkButton(self.rate_box, text=f"{hz} Hz", width=64, height=28, font=self.font(11, "bold"),
+                                  corner_radius=6, command=lambda v=hz: self.set_refresh_rate(v))
+                b.grid(row=0, column=i, padx=2, pady=2)
+                self.rate_btns[hz] = b
+        for hz, b in self.rate_btns.items():
+            active = hz == d["rate"]
+            b.configure(fg_color=a if active else "transparent", hover_color=a if active else "#333",
+                        text_color=self.on_accent if active else "#aaaaaa")
+
+    # ------------------------------------------------------------------ automations window
+    def show_automations(self):
+        if self._auto_window is not None and self._auto_window.winfo_exists():
+            self._auto_window.lift()
+            return
+        top = self.dialog("Automations", "620x560")
+        self._auto_window = top
+        self.label(top, "When the charger is plugged in or out, the lid opens or closes, or at a time of day, run a "
+                        "list of steps (like Legion Toolkit). They run while Legion Control is open.", 11,
+                   color=T.TEXT_DIM, wraplength=570, justify="left").pack(anchor="w", padx=20, pady=(14, 6))
+        add = ctk.CTkFrame(top, fg_color="transparent")
+        add.pack(fill="x", padx=20)
+        trig = ctk.StringVar(value=auto.TRIGGERS[0][1])
+        self.option_menu(add, variable=trig, values=[t[1] for t in auto.TRIGGERS], width=240,
+                         height=30).pack(side="left")
+        ctk.CTkButton(add, text="New automation", image=icon("plus", self.on_accent, 16), compound="left", height=30,
+                      fg_color=self.accent, hover_color=self.accent, text_color=self.on_accent,
+                      font=self.font(12, "bold"), corner_radius=8,
+                      command=lambda: self.edit_automation(self.add_automation(
+                          next(k for k, l, _i in auto.TRIGGERS if l == trig.get())), new=True)).pack(side="left", padx=8)
+        self._auto_list = ctk.CTkScrollableFrame(top, fg_color="transparent")
+        self._auto_list.pack(fill="both", expand=True, padx=12, pady=10)
+        self.refresh_automations()
+
+    def refresh_automations(self):
+        if self._auto_window is None or not self._auto_window.winfo_exists():
+            return
+        for w in self._auto_list.winfo_children():
+            w.destroy()
+        if not self.automations:
+            self.label(self._auto_list, "No automations yet.", 12, color=T.TEXT_DIM).pack(pady=20)
+        icons = {k: i for k, _l, i in auto.TRIGGERS}
+        for rule in self.automations:
+            row = ctk.CTkFrame(self._auto_list, fg_color=T.CARD, corner_radius=10, border_width=1,
+                               border_color=T.CARD_BORDER)
+            row.pack(fill="x", pady=4, padx=4)
+            kind = (rule.get("trigger") or {}).get("type")
+            ctk.CTkLabel(row, text="", image=icon(icons.get(kind, "play"), self.accent, 20)).pack(side="left",
+                                                                                               padx=(12, 8))
+            text = ctk.CTkFrame(row, fg_color="transparent")
+            text.pack(side="left", fill="x", expand=True, pady=8)
+            when = auto.describe_trigger(rule.get("trigger") or {})
+            self.label(text, rule.get("name") or when, 13, "bold", T.TEXT, anchor="w").pack(fill="x")
+            if rule.get("name"):
+                self.label(text, when, 11, color=T.TEXT_DIM, anchor="w").pack(fill="x")
+            self.label(text, auto.describe_rule(rule), 11, color=T.TEXT_SEC, anchor="w", wraplength=330,
+                       justify="left").pack(fill="x")
+            sw = ctk.CTkSwitch(row, text="", width=44, progress_color=self.accent)
+            sw.configure(command=lambda r=rule, s=sw: self.update_automation({**r, "enabled": bool(s.get())}))
+            (sw.select if rule.get("enabled", True) else sw.deselect)()
+            sw.pack(side="right", padx=(4, 12))
+            self.icon_button(row, "pencil", "Edit", lambda r=rule: self.edit_automation(r)).pack(side="right", padx=2)
+            self.icon_button(row, "play", "Run now",
+                             lambda r=rule: self.run_automation_now(r["id"])).pack(side="right", padx=2)
+
+    def edit_automation(self, rule, new=False):
+        draft = {**rule, "trigger": dict(rule.get("trigger") or {}), "steps": [dict(s) for s in rule.get("steps") or []]}
+        draft["trigger"].setdefault("time", "22:00")
+        draft["trigger"].setdefault("days", list(range(7)))
+        top = self.dialog("Automation", "520x600")
+        state = {"saved": False}
+
+        def closing():
+            if new and not state["saved"]:   # a new automation closed without saving is removed again
+                self.delete_automation(draft["id"])
+            top.destroy()
+
+        top.protocol("WM_DELETE_WINDOW", closing)
+        box = ctk.CTkScrollableFrame(top, fg_color="transparent")
+        box.pack(fill="both", expand=True, padx=16, pady=(12, 0))
+
+        self.label(box, "Name (optional)", 12).pack(anchor="w")
+        name = ctk.CTkEntry(box, height=30, font=self.font(12))
+        name.insert(0, draft.get("name", ""))
+        name.pack(fill="x", pady=(2, 10))
+
+        self.label(box, "When", 12).pack(anchor="w")
+        trig = ctk.StringVar(value=auto.TRIGGER_LABELS.get(draft["trigger"].get("type"), auto.TRIGGERS[0][1]))
+        time_box = ctk.CTkFrame(box, fg_color="transparent")
+
+        def on_trigger(_v=None):
+            if trig.get() == auto.TRIGGER_LABELS["time"]:
+                time_box.pack(fill="x", pady=(6, 0), after=trig_menu)
+            else:
+                time_box.pack_forget()
+
+        trig_menu = self.option_menu(box, variable=trig, values=[t[1] for t in auto.TRIGGERS], height=30,
+                                     command=on_trigger)
+        trig_menu.pack(fill="x", pady=(2, 0))
+        time_row = ctk.CTkFrame(time_box, fg_color="transparent")
+        time_row.pack(fill="x")
+        self.label(time_row, "Time (24 h)", 12).pack(side="left")
+        time_entry = ctk.CTkEntry(time_row, width=80, height=28, justify="center", font=self.font(12, "bold"))
+        time_entry.insert(0, draft["trigger"]["time"])
+        time_entry.pack(side="left", padx=8)
+        days_row = ctk.CTkFrame(time_box, fg_color="transparent")
+        days_row.pack(fill="x", pady=(6, 0))
+        day_vars = []
+        for i, d in enumerate(auto.DAY_NAMES):
+            v = ctk.BooleanVar(value=i in draft["trigger"]["days"])
+            ctk.CTkCheckBox(days_row, text=d, variable=v, width=60, font=self.font(11), fg_color=self.accent,
+                            hover_color=self.accent).pack(side="left")
+            day_vars.append(v)
+        on_trigger()
+
+        self.label(box, "Steps", 12, "bold").pack(anchor="w", pady=(14, 4))
+        steps_box = ctk.CTkFrame(box, fg_color="transparent")
+        steps_box.pack(fill="x")
+
+        def draw_steps():
+            for w in steps_box.winfo_children():
+                w.destroy()
+            if not draft["steps"]:
+                self.label(steps_box, "No steps yet. Add one below.", 11, color=T.TEXT_DIM).pack(anchor="w")
+            for i, step in enumerate(draft["steps"]):
+                row = ctk.CTkFrame(steps_box, fg_color="transparent")
+                row.pack(fill="x", pady=1)
+                self.label(row, "→  " + auto.describe_step(step), 12, color=T.TEXT).pack(side="left")
+                self.icon_button(row, "delete-outline", "Remove step",
+                                 lambda i=i: (draft["steps"].pop(i), draw_steps())).pack(side="right")
+
+        def choices(kind):
+            """(label, step) pairs for a step kind."""
+            if kind == "power_profile":
+                from .hardware import platform_profile_choices
+                return [(PROFILE_NAMES.get(p, p), {"type": kind, "value": p}) for p in platform_profile_choices()]
+            if kind == "charge_mode":
+                return [(m, {"type": kind, "value": m}) for m, _t, _i in CHARGE_MODES
+                        if m == "Normal Charging" or (m == "Conservation Mode" and self.power.has_conservation)
+                        or (m == "Rapid Charge" and self.power.has_rapid)]
+            if kind == "lighting":
+                return [("Keyboard off", {"type": kind, "value": "off"})] + [
+                    (f"Profile: {p}", {"type": kind, "value": p}) for p in self.profiles]
+            if kind == "refresh_rate":
+                return [(f"{r} Hz", {"type": kind, "value": r}) for r in self.device_state["rates"]]
+            if kind == "toggle":
+                return [(f"{t['label']} {state}", {"type": kind, "key": t["key"], "value": state == "on"})
+                        for t in self.device_toggles for state in ("on", "off")]
+            if kind == "mic":
+                return [("Muted", {"type": kind, "value": True}), ("On", {"type": kind, "value": False})]
+            return []
+
+        add = ctk.CTkFrame(box, fg_color="#222", corner_radius=8)
+        add.pack(fill="x", pady=(10, 0))
+        kind_var = ctk.StringVar(value=auto.STEP_TYPES[0][1])
+        value_var = ctk.StringVar()
+        value_menu = self.option_menu(add, variable=value_var, values=[""], width=190, height=30)
+
+        def on_kind(_v=None):
+            kind = next(k for k, l in auto.STEP_TYPES if l == kind_var.get())
+            labels = [l for l, _s in choices(kind)] or [""]
+            value_menu.configure(values=labels)
+            value_var.set(labels[0])
+
+        self.option_menu(add, variable=kind_var, values=[l for _k, l in auto.STEP_TYPES], width=170, height=30,
+                         command=on_kind).pack(side="left", padx=6, pady=6)
+        value_menu.pack(side="left", padx=(0, 6))
+
+        def add_step():
+            kind = next(k for k, l in auto.STEP_TYPES if l == kind_var.get())
+            step = next((st for l, st in choices(kind) if l == value_var.get()), None)
+            if step:
+                draft["steps"].append(step)
+                draw_steps()
+
+        ctk.CTkButton(add, text="Add", width=60, height=30, font=self.font(12, "bold"), fg_color=T.FIELD,
+                      hover_color=T.FIELD_HOVER, corner_radius=8, command=add_step).pack(side="left")
+        on_kind()
+        draw_steps()
+
+        def save():
+            draft["name"] = name.get().strip()
+            draft["trigger"]["type"] = next(k for k, l, _i in auto.TRIGGERS if l == trig.get())
+            if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", time_entry.get().strip()):
+                draft["trigger"]["time"] = time_entry.get().strip()
+            draft["trigger"]["days"] = [i for i, v in enumerate(day_vars) if v.get()]
+            state["saved"] = True
+            self.update_automation(draft)
+            top.destroy()
+
+        buttons = ctk.CTkFrame(top, fg_color="transparent")
+        buttons.pack(fill="x", padx=16, pady=12)
+        ctk.CTkButton(buttons, text="Delete", image=icon("delete-outline", "#d6d6d6", 16), compound="left", width=90,
+                      height=34, fg_color=T.FIELD, hover_color=T.FIELD_HOVER, font=self.font(12), corner_radius=8,
+                      command=lambda: (self.delete_automation(draft["id"]), top.destroy())).pack(side="left")
+        ctk.CTkButton(buttons, text="Save", image=icon("check", self.on_accent, 16), compound="left", width=100,
+                      height=34, fg_color=self.accent, hover_color=self.accent, text_color=self.on_accent,
+                      font=self.font(12, "bold"), corner_radius=8, command=save).pack(side="right")
+        ctk.CTkButton(buttons, text="Cancel", width=90, height=34, fg_color="transparent", hover_color=T.FIELD_HOVER,
+                      font=self.font(12), corner_radius=8, command=closing).pack(side="right", padx=8)
 
     def build_lighting(self, parent):
         card, body = self.card(parent, "LIGHTING", "keyboard-variant")
@@ -406,6 +679,7 @@ class LegionApp(Controller, ctk.CTk):
         self.refresh_controls()
         self.refresh_charge_modes()
         self.refresh_battery_icon()
+        self.refresh_devices()
         self.schedule_save()
 
     def refresh_controls(self):

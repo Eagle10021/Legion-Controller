@@ -36,6 +36,8 @@ DEFAULTS = {
     "wallpaper_fade": True,        # ... one zone at a time, in a random order, instead of all at once
     "wallpaper_mode": "palette",   # "single", "palette" or "complement": what the last wallpaper choice was
     "profiles": {"Default": dict(DEFAULT_PROFILE)},
+    "automations": [],             # rules like Legion Toolkit's (see automations.py)
+    "dashboard": {},               # the Expressive design's Home page layout (see dashboard.py); {} = the default
     "home_assistant": {
         "enabled": False,
         "url": "",            # e.g. http://100.64.167.103:8123
