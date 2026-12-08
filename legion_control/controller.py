@@ -548,17 +548,75 @@ class Controller:
     def new_phone_api(self):
         engines = self.conf["phone"].get("ai_engines") or []
         ai = AIEngines(engines) if engines else None
+        routes = {"/laptop": self.phone_laptop, "/automations": self.phone_automation}
+        if ai:
+            routes["/ai"] = ai.route
         return PhoneAPI(self.conf["phone"], lambda: self._phone_state,
                         lambda cmd: self.call_soon(lambda: self.handle_command(cmd)), cfg.CONFIG_DIR,
-                        {"/ai": ai.route} if ai else None,
+                        routes,
                         lambda phone, code: self.call_soon(lambda: self.confirm_phone(phone, code)),
                         (lambda: {"ai": ai.state()}) if ai else None, lambda: self.call_soon(self.save_now))
 
     def phone_loop(self):
         """Keep a snapshot ready for the phone API, which can't read Tk variables from its own threads."""
         if self.phone.enabled:
-            self._phone_state = {**self.snapshot(), "power_profiles": platform_profile_choices()}
+            self._phone_state = {**self.snapshot(), **self.phone_extras(), "power_profiles": platform_profile_choices()}
         self.after(1000, self.phone_loop)
+
+    def phone_extras(self):
+        """What Longarm shows beyond the Home Assistant snapshot: the laptop, its sensors and the automations."""
+        from . import sensors
+        if not hasattr(self, "_phone_sensors"):
+            self._phone_sensors = sensors.Sensors()
+        d = self.device_state
+        kind = self.lighting_kind
+        extras = {
+            "laptop": {
+                "model": self.model["title"], "code": self.model["code"],
+                "toggles": [{"key": t["key"], "label": t["label"], "hint": t["hint"], "on": d["toggles"].get(t["key"])}
+                            for t in self.device_toggles if d["toggles"].get(t["key"]) is not None],
+                "refresh_rates": [r for r in d["rates"]], "refresh_rate": d["rate"],
+                "mic_muted": d["mic_muted"], "dgpu": d["dgpu"],
+            },
+            "sensors": self._phone_sensors.sample(),
+            "charge_modes": [mode for mode, _, _ in CHARGE_MODES
+                             if mode == "Normal Charging" or (mode == "Conservation Mode" and self.power.has_conservation)
+                             or (mode == "Rapid Charge" and self.power.has_rapid)],
+            "automations": [{"id": r.get("id"), "name": r.get("name", ""), "enabled": r.get("enabled", True),
+                             "summary": auto.describe_rule(r)} for r in self.automations],
+        }
+        extras["keyboard_kind"] = kind or ""           # rgb4, spectrum, white; empty: no lighting
+        if kind is None:
+            extras["keyboard"] = None                    # no lighting: the phone hides the keyboard card
+        return extras
+
+    def phone_laptop(self, body):
+        """POST /laptop: {toggle, on} | {refresh_rate} | {mic_muted} | {screens_off: true}."""
+        keys = {t["key"] for t in self.device_toggles}
+        if body.get("toggle") in keys and isinstance(body.get("on"), bool):
+            self.call_soon(lambda: self.set_device_toggle(body["toggle"], body["on"]))
+        elif isinstance(body.get("refresh_rate"), int) and body["refresh_rate"] in self.device_state["rates"]:
+            self.call_soon(lambda: self.set_refresh_rate(body["refresh_rate"]))
+        elif isinstance(body.get("mic_muted"), bool):
+            self.call_soon(lambda: self.set_mic_muted(body["mic_muted"]))
+        elif body.get("screens_off") is True:
+            self.call_soon(self.turn_screens_off)
+        else:
+            return 400, {"error": "expected toggle and on, refresh_rate, mic_muted or screens_off"}
+        return 202, {"queued": True}
+
+    def phone_automation(self, body):
+        """POST /automations: {run: id} | {id, enabled}."""
+        rule = self.find_automation(body.get("run") or body.get("id"))
+        if not rule:
+            return 404, {"error": "no such automation"}
+        if body.get("run"):
+            self.call_soon(lambda: self.run_automation_now(rule["id"]))
+        elif isinstance(body.get("enabled"), bool):
+            self.call_soon(lambda: self.update_automation({**rule, "enabled": body["enabled"]}))
+        else:
+            return 400, {"error": "expected run, or id and enabled"}
+        return 202, {"queued": True}
 
     def ha_heartbeat(self):
         self.publish_ha(force=True)
