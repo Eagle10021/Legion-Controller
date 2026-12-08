@@ -90,17 +90,45 @@ class LedController:
 
 class PowerController:
     """
-    Conservation mode and Rapid Charge through ideapad_acpi sysfs, with an acpi_call fallback for Rapid Charge.
+    Conservation mode and Rapid Charge. Kernels from 6.17 on offer them as the battery's charge_types
+    (Fast / Standard / Long_Life, where ideapad_acpi no longer has conservation_mode); older ones through
+    ideapad_acpi sysfs, with an acpi_call fallback for Rapid Charge.
     The sysfs files are root-only, so writes go through a single pkexec call per change.
     """
     RAPID_ACPI = "\\_SB.PCI0.LPC0.EC0.VPC0.SBMC "
+    CHARGE_TYPES = {"Conservation Mode": "Long_Life", "Normal Charging": "Standard", "Rapid Charge": "Fast"}
 
     def __init__(self):
+        self.charge_types_path = self._find_charge_types()
         self.conservation_path = self._find("conservation_mode")
         self.rapid_path = self._find("rapid_charge")
         self.has_acpi_call = os.path.exists("/proc/acpi/call")
         self.has_conservation = self.conservation_path is not None
         self.has_rapid = self.rapid_path is not None or self.has_acpi_call
+        if self.charge_types_path:
+            offered = self._charge_types()[0]
+            self.has_conservation = "Long_Life" in offered
+            self.has_rapid = "Fast" in offered
+
+    @staticmethod
+    def _find_charge_types():
+        base = "/sys/class/power_supply"
+        if os.path.isdir(base):
+            for entry in sorted(os.listdir(base)):
+                path = os.path.join(base, entry, "charge_types")
+                if entry.startswith("BAT") and os.path.exists(path):
+                    return path
+        return None
+
+    def _charge_types(self):
+        """(offered types, the active one) from a line such as 'Fast Standard [Long_Life]'."""
+        try:
+            with open(self.charge_types_path) as f:
+                words = f.read().split()
+        except OSError:
+            return [], None
+        active = next((w.strip("[]") for w in words if w.startswith("[")), None)
+        return [w.strip("[]") for w in words], active
 
     @staticmethod
     def _find(name):
@@ -124,9 +152,13 @@ class PowerController:
             return False
 
     def get_conservation(self):
+        if self.charge_types_path:
+            return self._charge_types()[1] == "Long_Life"
         return self.has_conservation and self._read_flag(self.conservation_path)
 
     def get_rapid(self):
+        if self.charge_types_path:
+            return self._charge_types()[1] == "Fast"
         return self.rapid_path is not None and self._read_flag(self.rapid_path)
 
     def current_mode(self):
@@ -145,9 +177,13 @@ class PowerController:
         conservation = mode == "Conservation Mode"
         rapid = mode == "Rapid Charge"
         writes = []  # (path, value)
-        if self.has_conservation:
+        if self.charge_types_path:
+            writes.append((self.charge_types_path, self.CHARGE_TYPES.get(mode, "Standard")))
+        elif self.has_conservation:
             writes.append((self.conservation_path, "1" if conservation else "0"))
-        if self.rapid_path:
+        if self.charge_types_path:
+            pass
+        elif self.rapid_path:
             writes.append((self.rapid_path, "1" if rapid else "0"))
         elif self.has_acpi_call:
             writes.append(("/proc/acpi/call", self.RAPID_ACPI + ("0x07" if rapid else "0x08")))
@@ -165,7 +201,7 @@ class PowerController:
                 log.warning("Changing charge mode was cancelled or failed: %s", result.stderr.strip())
         except OSError as e:
             log.error("Changing charge mode failed: %s", e)
-        return self.current_mode() == mode or (rapid and not self.rapid_path)
+        return self.current_mode() == mode or (rapid and not self.rapid_path and not self.charge_types_path)
 
 
 def _shq(s):
