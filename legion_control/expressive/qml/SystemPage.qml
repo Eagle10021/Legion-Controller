@@ -57,6 +57,93 @@ ColumnLayout {
         }
     }
 
+    // ------------------------------------------------------------------ structural support (loaf.py)
+    Card {
+        title: "Structural support"
+        glyph: "check"
+        lobes: 9
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 16
+            // The loaf on a white tile, or its empty outline when it's gone
+            Rectangle {
+                Layout.preferredWidth: 88
+                Layout.preferredHeight: 66
+                radius: 16
+                color: app.structure && app.structure.present ? "white" : "transparent"
+                border.width: app.structure && app.structure.present ? 0 : 2
+                border.color: md.error
+                Image {
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    visible: !!(app.structure && app.structure.present)
+                    source: app.structure ? app.structure.loaf : ""
+                    fillMode: Image.PreserveAspectFit
+                    sourceSize: Qt.size(176, 176)
+                    smooth: true; mipmap: true
+                }
+                Label {
+                    anchors.centerIn: parent
+                    visible: !(app.structure && app.structure.present)
+                    text: "?"
+                    font.pixelSize: 28
+                    font.weight: Font.Bold
+                    color: md.error
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: 16
+                    font.weight: Font.Bold
+                    color: !app.structure ? md.surfaceText
+                           : !app.structure.present || (app.structure.checked && !app.structure.ok) ? md.error : md.surfaceText
+                    text: !app.structure ? ""
+                          : !app.structure.present ? "Senko_Loaf.png is missing"
+                          : app.structure.fork ? "Senko_Loaf.png is holding up a fork (" + app.structure.repo + ")"
+                          : "Senko_Loaf.png is holding the app up"
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    color: md.surfaceVariantText
+                    font.pixelSize: 13
+                    text: !app.structure ? "" : app.structure.busy ? "Asking GitHub…" : app.structure.summary
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: !!(app.structure && app.structure.details.length)
+                    wrapMode: Text.WordWrap
+                    color: md.surfaceVariantText
+                    font.pixelSize: 12
+                    font.family: "monospace"
+                    text: app.structure ? app.structure.details.join("\n") : ""
+                }
+            }
+        }
+        RowLayout {
+            spacing: 8
+            Btn {
+                visible: !!(app.structure && !app.structure.present)
+                tone: "filled"; glyph: "download"; text: "Put it back"
+                enabled: !(app.structure && app.structure.busy)
+                onClicked: api.putLoafBack()
+            }
+            Btn {
+                tone: "tonal"; glyph: "refresh"; text: "Check against GitHub"
+                enabled: !(app.structure && app.structure.busy)
+                onClicked: api.checkStructure()
+            }
+        }
+        Hint {
+            Layout.fillWidth: true
+            text: "Compares every file of the app with its release on GitHub, so you can see whether anything was changed after it was installed. A fork is checked against its own releases. Whoever can change the app can also change this check, so for proof, use the command under Help on legion.01blue.org, which runs none of the app's code."
+        }
+    }
+
     Card {
         title: "System information"
         glyph: "information-outline"
@@ -82,7 +169,7 @@ ColumnLayout {
                     required property var modelData
                     required property int index
                     Layout.fillWidth: true
-                    implicitHeight: Math.max(52, value.implicitHeight + 28)
+                    implicitHeight: Math.max(modelData.image ? 64 : 52, value.implicitHeight + 28)
                     color: md.surfaceContainerHigh
                     topLeftRadius: index === 0 ? 20 : 6
                     topRightRadius: topLeftRadius
@@ -96,10 +183,25 @@ ColumnLayout {
                     }
                     Label {
                         id: value
-                        anchors { left: parent.left; leftMargin: 180; right: parent.right; rightMargin: 18
-                                  verticalCenter: parent.verticalCenter }
+                        anchors { left: parent.left; leftMargin: 180; right: parent.right
+                                  rightMargin: modelData.image ? 90 : 18; verticalCenter: parent.verticalCenter }
                         text: modelData.value
                         wrapMode: Text.WordWrap
+                    }
+                    // The load-bearing loaf itself (see loaf.py)
+                    Rectangle {
+                        visible: !!modelData.image
+                        anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                        width: 64; height: 48; radius: 12
+                        color: "white"
+                        Image {
+                            anchors.fill: parent
+                            anchors.margins: 3
+                            source: modelData.image || ""
+                            fillMode: Image.PreserveAspectFit
+                            sourceSize: Qt.size(128, 128)
+                            smooth: true; mipmap: true
+                        }
                     }
                 }
             }

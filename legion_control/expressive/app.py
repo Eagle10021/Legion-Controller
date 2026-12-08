@@ -21,6 +21,7 @@ from .. import keyboard_layout as kb
 from .. import logo as logo_art
 from .. import keyboard_report as kr
 from .. import sysinfo
+from .. import loaf
 from .. import themes as T
 from ..assets.mdi_codepoints import CODEPOINTS
 from ..controller import CHARGE_MODES, PROFILE_NAMES, Controller
@@ -120,6 +121,7 @@ class ExpressiveApp(Controller):
         self.api = Api(self)
         self.store.put(stats=[], easterSerial=0)
         self.refresh_update()
+        self.refresh_structure()
         self.engine = QQmlApplicationEngine()
         context = self.engine.rootContext()
         for name, value in (("app", self.store), ("md", self.md), ("api", self.api)):
@@ -141,6 +143,15 @@ class ExpressiveApp(Controller):
             "canInstall": self.can_self_update(), "state": getattr(self, "update_state", ""),
             "busy": bool(getattr(self, "_update_busy", False)),
             "autoCheck": bool(self.conf["updates"].get("auto_check", True))})
+
+    def refresh_structure(self):
+        state = self.structure_state()
+        state["loaf"] = QUrl.fromLocalFile(loaf.PATH).toString() if state["present"] else ""
+        self.store.put(structure=state)
+
+    def refresh_system_rows(self):
+        if self.store.value("systemRows"):
+            self.reread_system_info(self.api._render_info)
 
     def easter_egg(self):
         """The Konami code: a keyboard light show and the hidden stats page."""
@@ -525,6 +536,10 @@ class Api(QObject):
         return list(hex_to_rgb(color))
 
     @Slot()
+    def logoClicked(self):
+        self.app.logo_clicked()
+
+    @Slot()
     def gradient(self):
         self.app.gradient()
 
@@ -686,6 +701,15 @@ class Api(QObject):
     def useClassicDesign(self):
         self.app.after(300, lambda: self.app.switch_design("classic"))  # the switch finishes moving first
 
+    # structural support
+    @Slot()
+    def checkStructure(self):
+        self.app.check_structure()
+
+    @Slot()
+    def putLoafBack(self):
+        self.app.put_loaf_back()
+
     # updates
     @Slot()
     def checkUpdate(self):
@@ -800,7 +824,9 @@ class Api(QObject):
 
     # system information
     def _render_info(self, info):
-        self.app.store.put(systemRows=[{"name": k, "value": v} for k, v in sysinfo.display_rows(info)])
+        loaf_url = QUrl.fromLocalFile(loaf.PATH).toString() if loaf.present() else ""
+        self.app.store.put(systemRows=[{"name": k, "value": v, "image": loaf_url if k == "Structural support" else ""}
+                                       for k, v in sysinfo.display_rows(info)])
 
     @Slot()
     def loadSystemInfo(self):

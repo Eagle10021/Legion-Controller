@@ -26,6 +26,7 @@ import threading
 import time
 
 from . import attention
+from . import loaf
 from . import automations as auto
 from . import dashboard
 from . import devices
@@ -111,6 +112,7 @@ class Controller:
         self._flashing = False
         self._flash_step = 0
         self._show_step = 0                     # the Konami light show owns the keyboard while this is > 0
+        self._structure_busy = False            # a Structural support check or restore is running
         self.stats = dict(cfg.DEFAULTS["stats"], **(self.conf.get("stats") or {}))
         self.stats["since"] = self.stats["since"] or int(time.time())
         self._open_since = time.time()
@@ -157,6 +159,8 @@ class Controller:
         self.after(1500, self.automation_loop)
         self.update_info, self.update_state, self._update_busy = None, "", False
         self.after(20000, self.update_loop)
+        self.after(6000, self.check_structural_support)
+        self.after(30000, self.auto_check_structure)
         attention.start_service(self.attention)
         self.pref_attention.trace_add("write", lambda *_: self.sync_attention_watcher())
         self.sync_attention_watcher()
@@ -1055,6 +1059,19 @@ class Controller:
 
     # ------------------------------------------------------------------ easter egg (Konami code)
     KONAMI = ["Up", "Up", "Down", "Down", "Left", "Right", "Left", "Right", "B", "A"]
+    # The same hint is in the README and on the website; the full code stays out of anything a user reads
+    KONAMI_HINT = "Some old codes still work here. Up, up…"
+    LOGO_CLICKS_FOR_HINT = 5
+
+    def logo_clicked(self):
+        """Counts quick clicks on the header logo; every fifth in a row shows the Konami hint in the status line."""
+        now = time.monotonic()
+        if now - getattr(self, "_logo_last", 0) > 1.5:
+            self._logo_clicks = 0
+        self._logo_last = now
+        self._logo_clicks = getattr(self, "_logo_clicks", 0) + 1
+        if self._logo_clicks % self.LOGO_CLICKS_FOR_HINT == 0:
+            self.set_status(self.KONAMI_HINT)
 
     def stats_snapshot(self):
         """The stats with the time open so far added (nothing is written until the settings are saved anyway)."""
@@ -1081,6 +1098,101 @@ class Controller:
                 ("Automations run", str(s["automations_run"])),
                 ("Lighting changes", str(s["lighting_changes"])),
                 ("Light shows (you found this)", str(s["light_shows"]))]
+
+    def check_structural_support(self):
+        """Once per start: if images/Senko_Loaf.png is gone, say so and pulse the keyboard amber once (see loaf.py)."""
+        if loaf.present():
+            return
+        log.warning("Structural integrity compromised: %s is missing", loaf.PATH)
+        self.set_status("Structural integrity compromised: Senko_Loaf.png is missing. " + loaf.restore_hint())
+        try:
+            subprocess.Popen(["notify-send", "-a", "Legion Control", "-i", "legion-controller",
+                              "Structural integrity compromised",
+                              "images/Senko_Loaf.png is missing. Everything still works, somehow. "
+                              + loaf.restore_hint()],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
+        if self.led and getattr(self.led, "available", False) and not (self._flashing or self._show_step
+                                                                        or self.identifier):
+            try:
+                self.led.send_control_string(self.led.build_control_string("static", [loaf.AMBER] * 4, 1, 2))
+                self._show_step = 1                       # keeps apply_settings off the keyboard during the pulse
+                self.after(900, self._end_structural_pulse)
+            except Exception:
+                log.exception("Structural pulse failed")
+
+    def structure_state(self):
+        """What the Structural support card shows."""
+        r = loaf.last_result
+        return {"present": loaf.present(), "busy": self._structure_busy, "fork": loaf.is_fork(), "repo": loaf.repo(),
+                "checkout": loaf.is_checkout(), "ok": bool(r and r["ok"]), "checked": bool(r and not r["error"]),
+                "summary": loaf.summary(r) if r else
+                ("Not checked yet. Check compares every file of the app with its release on GitHub."),
+                "details": loaf.details(r) if r else [],
+                "hint": "" if loaf.present() else loaf.restore_hint()}
+
+    def refresh_structure(self):
+        """Shows structure_state() in the window (each design overrides this)."""
+
+    def check_structure(self, quiet=False):
+        """Compares the app's files with its release on a background thread."""
+        if self._structure_busy:
+            return
+        self._structure_busy = True
+        self.refresh_structure()
+
+        def work():
+            result = loaf.verify()
+            self.call_soon(lambda: self._structure_checked(result, quiet))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _structure_checked(self, result, quiet):
+        self._structure_busy = False
+        if not result["error"]:
+            self.conf.setdefault("structure", {})["checked"] = result["version"]
+            self.schedule_save()
+        if not quiet or not (result["ok"] or result["error"]):
+            self.set_status(loaf.summary(result))
+        self.refresh_structure()
+
+    def auto_check_structure(self):
+        """Once per installed version, with update checks on: a quiet check that only speaks up about cracks.
+        Git checkouts are skipped: a development copy differs from the release by design."""
+        from . import __version__
+        if (self.conf["updates"].get("auto_check", True) and not loaf.is_checkout()
+                and self.conf.get("structure", {}).get("checked") != __version__):
+            self.check_structure(quiet=True)
+
+    def put_loaf_back(self):
+        """Downloads the release's Senko_Loaf.png, checks it against the release and puts it back."""
+        if self._structure_busy:
+            return
+        self._structure_busy = True
+        self.refresh_structure()
+
+        def work():
+            try:
+                loaf.restore()
+                error = None
+            except Exception as e:
+                error = str(e)
+            self.call_soon(lambda: self._loaf_restored(error))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _loaf_restored(self, error):
+        self._structure_busy = False
+        self.set_status(f"Couldn't put Senko_Loaf.png back: {error}" if error
+                        else "Senko_Loaf.png is back. Structural integrity restored.")
+        self.refresh_structure()
+        self.refresh_system_rows()
+
+    def refresh_system_rows(self):
+        """Redraws System -> Information if it is showing (each design overrides this)."""
+
+    def _end_structural_pulse(self):
+        self._show_step = 0
+        self.apply_settings()
 
     def play_light_show(self):
         """A few seconds of a rainbow running across the keyboard zones, then the lighting is put back."""
@@ -1315,6 +1427,7 @@ class Controller:
             info["Generation"] = f"Gen {m['generation']}" + (f" ({m['code']})" if m.get("code") else "")
         info["Keyboard"] = m["lighting_label"] + (f" ({m['lighting_chip']})" if m.get("lighting_chip") else "")
         info["Legion module"] = "Loaded" if m.get("legion_module") else "Not installed (some switches hidden)"
+        info["Structural support"] = loaf.status()
         return info
 
     def load_system_info(self, render, done):

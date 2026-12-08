@@ -131,6 +131,7 @@ class LegionApp(Controller, ctk.CTk):
         header.pack(fill="x", padx=26, pady=(18, 10))
         self.logo = ctk.CTkLabel(header, text="")
         self.logo.pack(side="left", padx=(0, 10))
+        self.logo.bind("<Button-1>", lambda _e: self.logo_clicked())
         titles = ctk.CTkFrame(header, fg_color="transparent")
         titles.pack(side="left")
         self.label(titles, "LEGION CONTROL", 22, "bold", T.TEXT).pack(anchor="w")
@@ -1097,8 +1098,24 @@ class LegionApp(Controller, ctk.CTk):
         elif self.update_info:
             self.set_status(f"Update available: {self.update_info['version']} (open the information window)")
 
+    def refresh_structure(self):
+        label = getattr(self, "_structure_label", None)
+        if not label or not label.winfo_exists():
+            return
+        s = self.structure_state()
+        head = ("Structural support: Senko_Loaf.png is missing. " + s["hint"] if not s["present"]
+                else f"Structural support: Senko_Loaf.png ({'a fork: ' + s['repo'] if s['fork'] else 'holding'})")
+        body = "Asking GitHub…" if s["busy"] else s["summary"]
+        lines = [head, body] + s["details"][:6]
+        label.configure(text="\n".join(lines), text_color="#ff8a80" if not s["present"] or (s["checked"] and not s["ok"])
+                        else T.TEXT_DIM)
+        if s["present"]:
+            self._loaf_button.pack_forget()
+        elif not self._loaf_button.winfo_ismapped():
+            self._loaf_button.pack(side="left", padx=6)
+
     def show_system_info(self):
-        top = self.dialog("System information", "680x560")
+        top = self.dialog("System information", "700x680")
         self.label(top, "SYSTEM INFORMATION", 16, "bold", T.TEXT).pack(pady=(20, 4))
         status = self.label(top, "Loading hardware details...", 11, color=self.accent)
         status.pack()
@@ -1134,6 +1151,18 @@ class LegionApp(Controller, ctk.CTk):
         info = self.update_info
         text = f"Version {__version__}" + (f"  ·  {info['version']} is available" if info else "")
         self.label(top, self.update_state or text, 12, color=self.accent if info else T.TEXT_DIM).pack(pady=(4, 0))
+        # Structural support (loaf.py): is Senko_Loaf.png there, and do the files match the release?
+        structure = ctk.CTkFrame(top, fg_color="transparent")
+        structure.pack(pady=(10, 0))
+        self._structure_label = self.label(structure, "", 11, color=T.TEXT_DIM, wraplength=560, justify="center")
+        self._structure_label.pack()
+        structure_buttons = ctk.CTkFrame(structure, fg_color="transparent")
+        structure_buttons.pack(pady=(6, 0))
+        self._loaf_button = ctk.CTkButton(structure_buttons, text="Put Senko_Loaf.png back", width=190, height=28,
+                                          fg_color=self.accent, command=self.put_loaf_back)
+        ctk.CTkButton(structure_buttons, text="Check against GitHub", width=170, height=28, fg_color=T.FIELD,
+                      hover_color=T.FIELD_HOVER, command=self.check_structure).pack(side="left", padx=6)
+        self.refresh_structure()
         buttons = ctk.CTkFrame(top, fg_color="transparent")
         buttons.pack(pady=16)
         if info and self.can_self_update():

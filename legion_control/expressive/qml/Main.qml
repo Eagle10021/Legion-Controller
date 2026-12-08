@@ -75,7 +75,7 @@ Window {
             MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
-                onClicked: hop.restart()
+                onClicked: { hop.restart(); api.logoClicked() }
             }
         }
         ColumnLayout {

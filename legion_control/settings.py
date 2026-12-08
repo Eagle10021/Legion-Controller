@@ -40,6 +40,7 @@ DEFAULTS = {
     "dashboard": {},               # the Expressive design's Home page layout (see dashboard.py); {} = the default
     # The hidden stats page (Konami code). Counted in memory and saved only with the other settings.
     "stats": {"since": 0, "seconds_open": 0, "automations_run": 0, "lighting_changes": 0, "light_shows": 0},
+    "structure": {"checked": ""},   # the last version whose files were checked against its release (loaf.py)
     "updates": {"auto_check": True, "notified": ""},   # notified = the newest version a notification was shown for
     "home_assistant": {
         "enabled": False,

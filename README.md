@@ -67,6 +67,7 @@ The Expressive design groups everything into six pages (Home, Lighting, Power, A
 * Seven themes: Miku, Teto, Neru, Phrolova, Shorekeeper, Encore and MaoMao. The Expressive design builds a full Material colour scheme from any of them, adds **Piggy Pink** and **Pinky Promise**, and defaults to **Material You** (your desktop's accent colour).
 * Lives in the system tray when closed, so software effects keep running; launching it again brings the window back.
 * Optional **Home Assistant** link (see below).
+* Click the logo and it hops. Some old codes still work here, too. Up, up…
 
 ## Install
 
@@ -181,6 +182,20 @@ sudo udevadm trigger --subsystem-match=power_supply --action=change
 The rule also covers the LenovoLegionLinux module's switches, so install it after the module (or run the `trigger` lines again).
 
 On newer kernels (7.3, for one) the charging modes are the battery's `charge_types` (`Fast`, `Standard`, `Long_Life`), and all three are shown. Older kernels use `ideapad_acpi`'s `conservation_mode`; there Rapid Charge needs the kernel's `rapid_charge` file or the `acpi_call` module, and without either only Normal and Conservation are shown.
+
+## Is my copy the real one?
+
+**System → Structural support** (classic design: the information window) compares every file of the app with its release on GitHub, using the git hashes GitHub lists for the release tag, and `images/Senko_Loaf.png` shows the result: holding, cracked (files changed, missing or added) or missing. A fork, whose updater points at its own repository, is checked against that repository's releases. If the loaf itself is missing, **Put it back** downloads it from the release and checks it before writing it.
+
+Anyone who can change the app can also change that check, so for proof, compare the install with the release without running any of the app's code:
+
+```bash
+app=~/.local/share/legion-control/current
+v=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$app/legion_control/__init__.py")
+tmp=$(mktemp -d)
+curl -fsSL "https://github.com/Eagle10021/Legion-Controller/archive/refs/tags/v$v.tar.gz" | tar -xz -C "$tmp"
+diff -r -x __pycache__ -x venv "$tmp/Legion-Controller-$v" "$app" && echo "Matches the official $v release"
+```
 
 ## Reporting problems and ideas
 

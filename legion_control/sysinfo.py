@@ -95,7 +95,7 @@ def display_rows(info):
     if shown.get("RAM Speed"):
         shown["Memory"] = f"{shown.get('Memory', '')} @ {shown['RAM Speed']}"
     rows = [(k, shown[k]) for k in ["User", "Hostname", "OS", "Kernel", "Device", "Generation", "Model ID", "BIOS",
-                                     "Keyboard", "Legion module", "CPU", "Memory"]
+                                     "Keyboard", "Legion module", "CPU", "Memory", "Structural support"]
             if shown.get(k)]
     rows += [(k, v) for k, v in shown.items() if k.startswith("GPU")]
     return rows

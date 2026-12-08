@@ -2,8 +2,12 @@
 """
 Copies CHANGELOG.md into the website (docs/index.html) as JSON between the changelog:start/end markers.
 The page's script turns it into the version picker in the Updates section.
+
+It also stamps site.css and site.js with a fingerprint of their contents (site.css?v=...). GitHub Pages lets
+browsers keep files for four hours, so without the stamp a visitor can get the new page with an old stylesheet.
 Run it after editing the changelog:  python3 tools/build_site.py
 """
+import hashlib
 import html
 import json
 import os
@@ -50,8 +54,13 @@ def main():
         page = f.read()
     a = page.index("-->", page.index(START)) + 3
     b = page.index(END)
+    page = page[:a] + "\n" + block + "\n" + page[b:]
+    for name in ("site.css", "site.js"):
+        with open(os.path.join(ROOT, "docs", name), "rb") as f:
+            stamp = hashlib.sha1(f.read()).hexdigest()[:10]
+        page = re.sub(rf'(["\']){re.escape(name)}(\?v=[0-9a-f]*)?(["\'])', rf'\g<1>{name}?v={stamp}\g<3>', page)
     with open(page_path, "w") as f:
-        f.write(page[:a] + "\n" + block + "\n" + page[b:])
+        f.write(page)
     print(f"Changelog: {len(rel)} releases written to docs/index.html")
 
 

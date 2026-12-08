@@ -1,4 +1,5 @@
-// Legion Control website: keyboard preview, laptop check, install builder, screen tour, changelog, help search,
+// Legion Control website. Some old codes still work here. Up, up…
+// Keyboard preview, laptop check, install builder, screen tour, changelog, help search,
 // issue builder, copy buttons and the navigation rail.
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -215,10 +216,19 @@ function runCheck() {
     const out = $("#check-result");
     const html = checkLaptop($("#check-input").value);
     out.innerHTML = html || "<p>That doesn't look like the command's output. Copy the whole command above, run it in a terminal on the laptop and paste everything it prints.</p>";
-    out.hidden = false;
 }
 $("#check-run").addEventListener("click", runCheck);
-$("#check-example").addEventListener("click", () => { $("#check-input").value = EXAMPLE; runCheck(); });
+// The paste box grows with what is pasted (up to the CSS max-height) instead of scrolling a few lines at a time
+function fitTextarea(el) {
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + 2}px`;
+}
+$$(".field textarea").forEach(el => el.addEventListener("input", () => fitTextarea(el)));
+$("#check-example").addEventListener("click", () => {
+    $("#check-input").value = EXAMPLE;
+    fitTextarea($("#check-input"));
+    runCheck();
+});
 
 // ================================================================ install builder
 const PREREQS = {
@@ -412,6 +422,14 @@ $("#report-form").addEventListener("submit", e => {
     window.open(`https://github.com/${REPO}/issues/new?${params}`, "_blank", "noopener");
 });
 
+// Search earlier reports on GitHub before writing a new one
+$("#issue-search").addEventListener("submit", e => {
+    e.preventDefault();
+    const q = $("#issue-query").value.trim();
+    const params = new URLSearchParams({q: `is:issue ${q}`.trim()});
+    window.open(`https://github.com/${REPO}/issues?${params}`, "_blank", "noopener");
+});
+
 // ================================================================ copy buttons
 function flash(button) {
     const label = button.lastChild, icon = $(".icon", button);
@@ -444,6 +462,86 @@ document.addEventListener("click", async e => {
 });
 renderSteps();
 addCopyButtons(document);
+
+// ================================================================ theme: Auto (follows the browser), Light, Dark
+const THEMES = {
+    auto: {icon: "\u{F050E}", label: "Auto", next: "light"},
+    light: {icon: "\u{F0599}", label: "Light", next: "dark"},
+    dark: {icon: "\u{F0594}", label: "Dark", next: "auto"},
+};
+const themeButton = $("#theme");
+const browserDark = matchMedia("(prefers-color-scheme: dark)");
+function applyTheme(name) {
+    const root = document.documentElement;
+    if (name === "auto") delete root.dataset.theme;
+    else root.dataset.theme = name;
+    const t = THEMES[name];
+    $(".icon", themeButton).textContent = t.icon;
+    $("span", themeButton).textContent = t.label;
+    const shown = name === "auto" ? (browserDark.matches ? "dark" : "light") : name;
+    themeButton.setAttribute("aria-label", `Theme: ${t.label}${name === "auto" ? ` (following the browser, now ${shown})` : ""}. Switch to ${THEMES[t.next].label}.`);
+    themeButton.title = name === "auto" ? `Following the browser (${shown})` : `${t.label} theme`;
+    // Browser chrome colour follows the page, not only the system setting
+    $$('meta[name="theme-color"]').forEach(m => {
+        if (name === "auto") m.content = m.media.includes("dark") ? "#0e1514" : "#f5fbf9";
+        else m.content = name === "dark" ? "#0e1514" : "#f5fbf9";
+    });
+}
+function storedTheme() {
+    try { return THEMES[localStorage.getItem("theme")] ? localStorage.getItem("theme") : "auto"; } catch { return "auto"; }
+}
+themeButton.addEventListener("click", () => {
+    const next = THEMES[storedTheme()].next;
+    try { next === "auto" ? localStorage.removeItem("theme") : localStorage.setItem("theme", next); } catch { /* private mode */ }
+    applyTheme(next);
+});
+// In Auto the CSS already follows the browser live; this keeps the button's label in step
+browserDark.addEventListener("change", () => applyTheme(storedTheme()));
+applyTheme(storedTheme());
+
+// ================================================================ old codes
+// Same code as the app (legion_control/controller.py KONAMI): a rainbow runs across the demo keyboard.
+const OLD_CODE = ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "b", "a"];
+let typed = [];
+let snackTimer = null;
+function snackbar(text) {
+    const el = $("#snackbar");
+    el.textContent = text;
+    el.hidden = false;
+    clearTimeout(snackTimer);
+    snackTimer = setTimeout(() => { el.hidden = true; }, 6000);
+}
+document.addEventListener("keydown", e => {
+    if (e.target instanceof Element && e.target.closest("input, textarea, select")) return;
+    typed = [...typed, e.key.length === 1 ? e.key.toLowerCase() : e.key].slice(-OLD_CODE.length);
+    if (typed.join() !== OLD_CODE.join()) return;
+    typed = [];
+    const before = kb.effect;
+    setEffect("wave");
+    $("#keys").scrollIntoView({behavior: reducedMotion ? "auto" : "smooth", block: "center"});
+    snackbar("You know the old codes. In the app, the same code plays a light show on your real keyboard and opens a page of stats.");
+    setTimeout(() => { if (kb.effect === "wave") setEffect(before === "wave" ? "static" : before); }, 6000);
+});
+
+// ================================================================ the load-bearing loaf
+// Clicking it takes the loaf away for a moment: the footer sags, then the loaf is put back.
+const loafButton = $("#loaf"), loafNote = $("#loaf-note");
+let loafBusy = false;
+loafButton.addEventListener("click", () => {
+    if (loafBusy) return;
+    loafBusy = true;
+    loafButton.classList.add("removed");
+    $("#footer").classList.add("sagging");
+    loafNote.classList.add("alarm");
+    loafNote.textContent = "Structural integrity compromised.";
+    setTimeout(() => {
+        loafButton.classList.remove("removed");
+        $("#footer").classList.remove("sagging");
+        loafNote.classList.remove("alarm");
+        loafNote.textContent = "Senko_Loaf.png put back. Thank you.";
+        setTimeout(() => { loafNote.textContent = "Structural support: Senko_Loaf.png"; loafBusy = false; }, 2200);
+    }, 1600);
+});
 
 // ================================================================ navigation rail: mark the section in view
 const railLinks = $$(".rail a:not(.brand)");
