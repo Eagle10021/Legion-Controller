@@ -1,6 +1,6 @@
-name: Per-key keyboard report
-description: Send in what your per-key RGB Legion keyboard reports, to help add per-key colours.
-title: "Per-key keyboard: <your model, e.g. Legion 7 16IAX7>"
+name: Keyboard lighting report
+description: Send in what your Legion keyboard reports, to help add per-key colours or a keyboard the app can't drive yet (such as 24-zone RGB).
+title: "Keyboard lighting: <your model, e.g. Legion 7 16IAX7>"
 labels: ["per-key keyboard"]
 body:
   - type: markdown
@@ -13,12 +13,23 @@ body:
         ./keyboard-report.sh --identify   # optional: lights one key at a time and you type its label
         ```
 
-        Both save `~/legion-keyboard-report.json`. It holds the laptop model, BIOS version, kernel version and what the keyboard chip reports; no user name, host name or anything personal. `--identify` puts your keyboard's own lighting back when it ends, and you can stop with `q` and carry on later.
+        Both save `~/legion-keyboard-report.json`. It holds the laptop model, BIOS version, kernel version, what the keyboard chip reports and a list of the laptop's HID and USB devices (ids, names and report layout, to find the lighting chip); no user name, host name or anything personal. `--identify` only applies to per-key keyboards the app already knows. `--identify` puts your keyboard's own lighting back when it ends, and you can stop with `q` and carry on later.
   - type: input
     id: model
     attributes:
       label: Laptop model
       description: As on the sticker or in the report, for example "Legion 7 16IAX7 (82TD)".
+    validations:
+      required: true
+  - type: dropdown
+    id: lighting
+    attributes:
+      label: Keyboard lighting
+      options:
+        - Per-key RGB
+        - Zones (for example 24 zones)
+        - 4-zone RGB that doesn't work
+        - Not sure
     validations:
       required: true
   - type: dropdown
@@ -40,6 +51,7 @@ body:
         - Yes, all of them
         - Some of them
         - No, just the read-only report
+        - Not a per-key keyboard
     validations:
       required: true
   - type: textarea

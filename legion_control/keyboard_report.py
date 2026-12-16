@@ -1,5 +1,6 @@
 """
-Keyboard report: what a Legion's lighting chip says about itself, for adding per-key colours to Legion Control.
+Keyboard report: what a Legion's lighting chip says about itself, for adding per-key colours to Legion Control,
+and for keyboards it can't drive yet (such as 24-zone RGB), which HID and USB devices the laptop has.
 
     ./keyboard-report.sh              read-only: model, chip, key grid and stored effects
     ./keyboard-report.sh --identify   also lights one key at a time and asks which key it is
@@ -7,6 +8,7 @@ Keyboard report: what a Legion's lighting chip says about itself, for adding per
 The report is saved to ~/legion-keyboard-report.json and holds no personal details (no user or host name).
 """
 import argparse
+import glob
 import json
 import os
 import platform
@@ -20,6 +22,7 @@ REPORT = os.path.expanduser("~/legion-keyboard-report.json")
 EFFECT_NAMES = {1: "Screw rainbow", 2: "Rainbow wave", 3: "Colour change", 4: "Colour pulse", 5: "Colour wave",
                 6: "Smooth", 7: "Rain", 8: "Ripple", 9: "Audio bounce", 10: "Audio ripple", 11: "Always on",
                 12: "Type lighting", 13: "Aurora sync"}
+LIGHTING_VENDORS = ("048d", "17ef")                     # ITE, Lenovo
 LIT, DIM = (255, 255, 255), (0, 0, 40)
 
 
@@ -28,15 +31,32 @@ def save(report):
         json.dump(report, f, indent=1)
 
 
+def usb_devices():
+    """USB devices from the makers of Legion lighting chips (ITE, Lenovo), whether or not a driver claimed them."""
+    found = []
+    for node in sorted(glob.glob("/sys/bus/usb/devices/*/idVendor")):
+        folder = os.path.dirname(node)
+        vendor = model._read(node).lower()
+        if vendor not in LIGHTING_VENDORS:
+            continue
+        found.append({"id": f"{vendor}:{model._read(os.path.join(folder, 'idProduct')).lower()}",
+                      "name": model._read(os.path.join(folder, "product")),
+                      "maker": model._read(os.path.join(folder, "manufacturer"))})
+    return found
+
+
 def base_report():
     info = model.describe()
     return {
-        "report_version": 1,
+        "report_version": 2,
         "model": {k: info.get(k) for k in ("vendor", "name", "code", "generation", "machine_type", "bios")},
         "kernel": platform.release(),
         "lighting": info["lighting"],
         "ite_devices": [{"path": path, "product": f"048d:{product:04x}", "feature_report": size}
                         for path, product, size in model.ite_devices()],
+        "hid_devices": model.hid_devices(),     # every HID device: ids, names, usage pages (0x0059 = LampArray)
+        "usb_devices": usb_devices(),
+        "keyboard_leds": model.keyboard_leds(),
     }
 
 
@@ -146,8 +166,15 @@ def load_labels():
 
 
 def build(kb=None):
-    """The read-only report, with earlier key names kept. kb: an open SpectrumController to reuse."""
+    """The read-only report, with earlier key names kept. kb: an open SpectrumController (or LampArrayController) to reuse."""
     report = base_report()
+    if report["lighting"] == "lamparray":
+        if kb is None or getattr(kb, "kind", "") != "lamparray":
+            from .hardware import LampArrayController
+            kb = LampArrayController(model.lighting()[1])
+        if kb.available:
+            report["lamparray"] = kb.describe()
+        return report
     if report["lighting"] == "spectrum":
         if kb is None:
             path = next(d["path"] for d in report["ite_devices"] if d["feature_report"] >= model.SPECTRUM_REPORT)
@@ -200,16 +227,38 @@ def main():
             if args.identify:
                 save(report)
                 identify(kb, report)
-    elif args.identify:
-        print("Naming keys only applies to per-key keyboards; the report is saved anyway.")
+    elif report["lighting"] == "lamparray":
+        from .hardware import LampArrayController
+        path = model.lighting()[1]
+        if not os.access(path, os.R_OK | os.W_OK):
+            print(f"\nNo access to {path}. Install the udev rule first (see the README, \"Lighting access\"),"
+                  " then log out and back in.")
+        else:
+            kb = LampArrayController(path)
+            if kb.available:
+                report["lamparray"] = kb.describe()
+                zones = [sum(1 for lamp in report["lamparray"]["lamps"] if lamp["zone"] == z) for z in range(4)]
+                print(f"Dynamic Lighting keyboard: {len(report['lamparray']['lamps'])} lamps, {zones} per zone")
+            else:
+                print("The Dynamic Lighting keyboard did not answer; the report below says what was found.")
+    else:
+        arrays = [d for d in report["hid_devices"] if d["lamp_array"]]
+        for d in arrays:
+            print(f"Dynamic Lighting (LampArray) device: {d['id']} {d['name']} ({d['path']})")
+        if args.identify:
+            print("Naming keys only applies to per-key keyboards; the report is saved anyway.")
 
     save(report)
     print(f"\nSaved {REPORT}")
     if report["lighting"] == "spectrum":
         print(f"Please send it in: {ISSUE_URL}")
         print("(open the link, fill in the form and paste the file's contents where it asks)")
+    elif report["lighting"] == "rgb4":
+        print("This 4-zone keyboard is already supported, so there is nothing to send in. Thanks for checking.")
     else:
-        print("This keyboard is not per-key, so there is nothing to send in. Thanks for checking.")
+        print("If this keyboard has colours Legion Control can't change (24 zones, per-key or anything else),")
+        print(f"please send the report in, it lists the laptop's lighting devices: {ISSUE_URL}")
+        print("(open the link, fill in the form and paste the file's contents where it asks)")
     return 0
 
 

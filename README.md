@@ -139,7 +139,11 @@ Per-key colours (painting single keys) need to know which of the chip's key code
 ./keyboard-report.sh --identify   # optional: lights one key at a time, you type what is printed on it
 ```
 
-Then open a [per-key keyboard report](https://github.com/Eagle10021/Legion-Controller/issues/new?template=per-key-keyboard.yml) and paste `~/legion-keyboard-report.json`. The report holds no personal details. `--identify` puts your own lighting back when it ends; `q` stops it, and running it again carries on where you left off.
+Then open a [keyboard lighting report](https://github.com/Eagle10021/Legion-Controller/issues/new?template=per-key-keyboard.yml) and paste `~/legion-keyboard-report.json`. The report holds no personal details. `--identify` puts your own lighting back when it ends; `q` stops it, and running it again carries on where you left off.
+
+**Zone RGB (Dynamic Lighting) keyboards:** 2025 models such as the Legion 5 15IRX10 have a 24-zone RGB keyboard on a HID LampArray chip (ITE 8258, `048d:c195`). The app reads the lamps and their positions from the keyboard and drives them as four zones from left to right; Breath, Wave and Hue are animated by the app, since these keyboards store no effects. The lighting rule covers it, for the user logged in at the laptop only, because the same chip also carries the key input. *Built from the HID LampArray standard and tested against a simulated chip; reports from real keyboards are welcome.*
+
+**Colours the app can't change at all?** Send the same report: in the app it is **System → Report something → My keyboard's lighting**. It only reads, and lists the laptop's HID and USB devices (ids, names, report layout and any Dynamic Lighting / LampArray device), which shows what chip drives the keyboard.
 
 ### App menu entry
 

@@ -1226,25 +1226,38 @@ class LegionApp(Controller, ctk.CTk):
             button(body, "A problem (opens GitHub with this laptop's details filled in)",
                    lambda: (self.report_issue("problem"), top.destroy())).pack(fill="x", pady=4)
             button(body, "An idea", lambda: (self.report_issue("idea"), top.destroy())).pack(fill="x", pady=4)
-            per_key = button(body, "My per-key keyboard (to help add per-key colours)", permission)
+            if self.lighting_kind == "spectrum":
+                per_key = button(body, "My per-key keyboard (to help add per-key colours)", permission)
+            elif self.lighting_kind == "rgb4":
+                per_key = button(body, "My keyboard's lighting (this 4-zone keyboard is already supported)", permission)
+                per_key.configure(state="disabled")
+            elif self.lighting_kind == "lamparray":
+                per_key = button(body, "My keyboard's lighting (lists the lamps, to check the zones line up)", permission)
+            else:                               # unknown RGB chips report their devices
+                per_key = button(body, "My keyboard's lighting (colours the app can't change yet, such as 24 zones)",
+                                 permission)
             per_key.pack(fill="x", pady=4)
-            if self.lighting_kind != "spectrum":
-                per_key.configure(state="disabled", text=f"My per-key keyboard (this one is: {self.model['lighting_label']})")
 
         def permission():
             clear()
-            text("PER-KEY KEYBOARD REPORT", 15, T.TEXT, True)
-            text("With your permission, Legion Control will:\n"
+            per_key = self.lighting_kind == "spectrum"
+            text("PER-KEY KEYBOARD REPORT" if per_key else "KEYBOARD LIGHTING REPORT", 15, T.TEXT, True)
+            text("With your permission, Legion Control will:\n" + (
                  "• read your laptop's model and what the keyboard chip reports (its key grid and saved effects)\n"
                  "• then light one key at a time in white so you can type what is printed on it; your lighting is put "
-                 "back afterwards, and you can stop at any time and carry on later\n"
+                 "back afterwards, and you can stop at any time and carry on later\n" if per_key else
+                 "• read your laptop's model and list its HID and USB devices (ids, names and report layout), to see "
+                 "which chip drives the keyboard lighting; nothing is written to the keyboard\n") +
                  "• save it to ~/legion-keyboard-report.json and copy it, ready to paste into the GitHub form\n\n"
                  "No user name, host name or anything personal is included, and nothing is sent until you submit the form.")
             row = ctk.CTkFrame(body, fg_color="transparent")
             row.pack(fill="x", pady=8)
             button(row, "Cancel", top.destroy).pack(side="left")
-            button(row, "Allow and start", lambda: show(self.report_start(True)), True).pack(side="right")
-            button(row, "Only read", lambda: show(self.report_start(False))).pack(side="right", padx=8)
+            if per_key:
+                button(row, "Allow and start", lambda: show(self.report_start(True)), True).pack(side="right")
+                button(row, "Only read", lambda: show(self.report_start(False))).pack(side="right", padx=8)
+            else:
+                button(row, "Allow and read", lambda: show(self.report_start(False)), True).pack(side="right")
 
         def show(state):
             clear()
@@ -1268,10 +1281,17 @@ class LegionApp(Controller, ctk.CTk):
             else:
                 copy(self.report_finish())
                 text("REPORT READY", 15, T.TEXT, True)
-                text(f"{state['named']} of {state['keys']} lights named. The report is saved to {state['file']} and "
-                     "copied, so you can paste it into the form." if state.get("found") else
-                     "The keyboard chip didn't answer, so only the laptop details were saved. Sending it still helps.")
-                text("Your keyboard lighting is back to normal. Run the report again any time to name the rest.")
+                if self.lighting_kind == "lamparray":
+                    text("The report lists the keyboard's lamps and the laptop's lighting devices; it is saved to "
+                         f"{state['file']} and copied, so you can paste it into the form.")
+                elif self.lighting_kind != "spectrum":
+                    text("Legion Control can't change this keyboard's colours yet. The report lists the laptop's "
+                         f"lighting devices; it is saved to {state['file']} and copied, so you can paste it into the form.")
+                else:
+                    text(f"{state['named']} of {state['keys']} lights named. The report is saved to {state['file']} and "
+                         "copied, so you can paste it into the form." if state.get("found") else
+                         "The keyboard chip didn't answer, so only the laptop details were saved. Sending it still helps.")
+                    text("Your keyboard lighting is back to normal. Run the report again any time to name the rest.")
                 row = ctk.CTkFrame(body, fg_color="transparent")
                 row.pack(fill="x", pady=8)
                 button(row, "Close", top.destroy).pack(side="left")

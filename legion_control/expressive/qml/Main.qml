@@ -9,7 +9,7 @@ Window {
     readonly property var pages: [
         {label: "Home", icon: "view-dashboard-outline", file: "HomePage.qml"},
         {label: "Lighting", icon: "keyboard-variant",
-         file: app.lightingKind === "rgb4" || app.lightingKind === "spectrum" ? "LightingPage.qml" : "BacklightPage.qml"},
+         file: ["rgb4", "spectrum", "lamparray"].includes(app.lightingKind) ? "LightingPage.qml" : "BacklightPage.qml"},
         {label: "Power", icon: "battery-heart-variant", file: "PowerPage.qml"},
         {label: "Automations", icon: "calendar-clock", file: "AutomationsPage.qml"},
         {label: "Settings", icon: "cog", file: "SettingsPage.qml"},

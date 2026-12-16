@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.2.2] - 2026-12-16
+### Added
+- **Zone RGB (Dynamic Lighting) keyboards:** 2025 Legions with 24-zone RGB (such as the Legion 5 15IRX10, ITE 8258 `048d:c195`) use the standard HID LampArray protocol. A new driver reads the report layout from the keyboard's descriptor and the lamps and their positions from the keyboard, splits the lamps into the app's four zones from left to right, takes over from the keyboard's own lighting, and animates Breath, Wave and Hue itself (these keyboards store no effects). Both designs show the full Lighting page for it, and its keyboard report lists the lamps. The lighting rule gains a line for `048d:c1??` that gives access only to the user at the laptop (`uaccess`), since the same chip also carries the key input. Tested against a simulated chip only.
+- **Keyboard reports for keyboards the app can't drive yet:** the report now lists every HID device (ids, names, usage pages and feature report sizes; Dynamic Lighting / LampArray devices are marked), the ITE and Lenovo USB devices and the kernel's keyboard LEDs. Laptops whose keyboard isn't the supported 4-zone kind can send it in: **System → Report something → My keyboard's lighting** (classic: the information window), read-only. Before, a 24-zone RGB keyboard (2025 Legion 5 15IRX10) showed up as a white backlight and the report said there was nothing to send. The issue form is now "Keyboard lighting report".
+- **Website laptop check:** the command also looks for LampArray devices, and the check says when the keyboard has an RGB chip the app can't drive yet, or an unknown ITE device, with a link to the keyboard report.
+
 ## [3.2.1] - 2026-12-08
 ### Changed
 - **Structural support:** the app now says "Senko Loaf is holding the app up". The file name, `Senko_Loaf.png`, only appears when the file is missing, along with how to put it back.

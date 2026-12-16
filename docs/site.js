@@ -124,7 +124,8 @@ fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {headers: {Accept:
     .catch(() => {});
 
 // ================================================================ laptop check
-// Mirrors legion_control/model.py and devices.py: model from DMI, lighting chip 048d:c9xx, white backlight,
+// Mirrors legion_control/model.py and devices.py: model from DMI, lighting chip 048d:c9xx (or an ITE Dynamic
+// Lighting / LampArray keyboard), white backlight,
 // the LenovoLegionLinux module, charging controls, power modes and the ideapad switches.
 const EXAMPLE = `sys_vendor=LENOVO
 product_version=Legion 5 15ACH6H
@@ -151,6 +152,11 @@ function checkLaptop(text) {
     const name = code ? words.slice(0, -1).join(" ") : version;
     const gen = generation(code);
     const chips = [...text.matchAll(/ID 048d:(c9[0-9a-f]{2})/gi)].map(m => m[1].toLowerCase());
+    const lampArrays = [...text.matchAll(/^LampArray HID_ID=\w+:0000([0-9A-F]{4}):0000([0-9A-F]{4})/gim)]
+        .map(m => `${m[1]}:${m[2]}`.toLowerCase());
+    // ITE devices besides the lighting chips and the 8910 keyboard controller (c101) may be a newer lighting chip
+    const otherIte = [...text.matchAll(/ID 048d:([0-9a-f]{4})/gi)].map(m => m[1].toLowerCase())
+        .filter(id => !id.startsWith("c9") && id !== "c101");
     const has = path => text.includes(path);
     const white = /\/sys\/class\/leds\/\S*kbd_backlight/.test(text);
     const module = has("/drivers/legion/legion");
@@ -175,8 +181,20 @@ function checkLaptop(text) {
             `Lighting chip <code>048d:${chips[0]}</code> found. The app tells 4-zone and per-key apart when it starts. ` +
             `It needs the lighting rule from <a href="#install">the install steps</a>. ` +
             `Per-key keyboard? <a href="#report" data-report="perkey">Send a keyboard report</a>.`);
+    else if (lampArrays.some(id => id.startsWith("048d:")))
+        row("yes", "Zone RGB keyboard (Dynamic Lighting)",
+            `<code>${lampArrays.find(id => id.startsWith("048d:"))}</code> is a LampArray keyboard, such as the 24-zone RGB of 2025 models. ` +
+            `The app splits its lamps into four zones from left to right. It needs the lighting rule from <a href="#install">the install steps</a>. ` +
+            `New and not yet tested on a real keyboard: <a href="#report" data-report="perkey">a keyboard report</a> helps.`);
+    else if (lampArrays.length)
+        row("warn", "RGB keyboard the app can't drive yet",
+            `<code>${lampArrays[0]}</code> is a Dynamic Lighting (LampArray) device from another maker. ` +
+            (white ? "Brightness works through UPower for now. " : "") +
+            `<a href="#report" data-report="perkey">Send a keyboard report</a> so it can be added.`);
     else if (white)
-        row("yes", "White keyboard backlight", "Off, Low and High, through UPower.");
+        row("yes", "White keyboard backlight", "Off, Low and High, through UPower. " +
+            (otherIte.length ? `There's also an ITE device <code>048d:${otherIte[0]}</code>, which may be a lighting chip the app doesn't know yet. ` : "") +
+            `If your keyboard has colours (such as 24 zones), <a href="#report" data-report="perkey">send a keyboard report</a>.`);
     else
         row("no", "No keyboard lighting found", "Everything else still works.");
 

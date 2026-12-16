@@ -669,7 +669,7 @@ class Controller:
             "automations": [{"id": r.get("id"), "name": r.get("name", ""), "enabled": r.get("enabled", True),
                              "summary": auto.describe_rule(r)} for r in self.automations],
         }
-        extras["keyboard_kind"] = kind or ""           # rgb4, spectrum, white; empty: no lighting
+        extras["keyboard_kind"] = kind or ""           # rgb4, spectrum, lamparray, white; empty: no lighting
         if kind is None:
             extras["keyboard"] = None                    # no lighting: the phone hides the keyboard card
         return extras
@@ -1367,7 +1367,7 @@ class Controller:
 
     def report_start(self, identify):
         """The per-key report, after the person agreed. identify: also name the keys one by one."""
-        kb = self.led if self.lighting_kind == "spectrum" else None
+        kb = self.led if self.lighting_kind in ("spectrum", "lamparray") else None
         self.report = kr.build(kb)
         if identify and kb and "spectrum" in self.report:
             try:
@@ -1386,7 +1386,7 @@ class Controller:
             return {"step": "naming", "index": ident.i + 1, "total": len(ident.todo), "code": f"{ident.current:#06x}",
                     "named": len(ident.labels), "keys": keys}
         return {"step": "send", "named": len(spectrum.get("labels", {})), "keys": keys,
-                "found": bool(spectrum), "file": kr.REPORT}
+                "found": bool(spectrum) or "lamparray" in (self.report or {}), "file": kr.REPORT}
 
     def report_answer(self, text):
         if self.identifier:

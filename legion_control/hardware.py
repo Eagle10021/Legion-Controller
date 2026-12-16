@@ -318,6 +318,228 @@ class SpectrumController:
         self._set(bytes([self.HEAD, self.OP["set_profile"], 0xC0, 0x03, profile]))
 
 
+class LampArrayController:
+    """
+    A HID LampArray ("Dynamic Lighting") keyboard, such as the 24-zone RGB keyboard of 2025 Legions (ITE 8258,
+    048d:c195), over hidraw feature reports. The protocol is the standard one from the HID Lighting and Illumination
+    usage page (0x59); report IDs and layouts are read from the device's own descriptor, the lamps and their
+    positions from the device. The four zones of the app are the lamps split into four bands from left to right.
+    LampArray devices have no stored effects, so Breath, Wave and Hue are animated here in a background thread.
+    """
+    kind = "lamparray"
+    PAGE = 0x59 << 16
+    ATTRIBUTES, ATTR_REQUEST, ATTR_RESPONSE, MULTI, RANGE, CONTROL = 0x02, 0x20, 0x22, 0x50, 0x60, 0x70
+    LAMP_COUNT, WIDTH, KIND, MIN_INTERVAL = 0x03, 0x04, 0x07, 0x08
+    LAMP_ID, POS_X, POS_Y = 0x21, 0x23, 0x24
+    MULTI_COUNT, FLAGS, RED, GREEN, BLUE, INTENSITY = 0x03, 0x55, 0x51, 0x52, 0x53, 0x54
+    ID_START, ID_END, AUTONOMOUS = 0x61, 0x62, 0x71
+    LOW = 0.4                          # low brightness, as a share of full
+
+    def __init__(self, path):
+        import threading
+        from . import model
+        self.path, self.fd = path, None
+        self.zones, self.lamps, self.reports = [[], [], [], []], [], {}
+        self._lock = threading.Lock()
+        self._thread, self._animation, self._autonomous = None, None, None
+        self.interval = 0.033
+        try:
+            with open(f"/sys/class/hidraw/{os.path.basename(path)}/device/report_descriptor", "rb") as f:
+                reports = model.hid_reports(f.read())
+            for rid, report in reports.items():
+                if report["collection"] >> 16 == 0x59:
+                    self.reports[report["collection"] & 0xFFFF] = (rid, report)
+            missing = [n for n in (self.ATTRIBUTES, self.ATTR_REQUEST, self.ATTR_RESPONSE, self.MULTI, self.CONTROL)
+                       if n not in self.reports]
+            if missing:
+                raise OSError(f"LampArray reports missing from the descriptor: {missing}")
+            self.fd = os.open(path, os.O_RDWR)
+            self._read_lamps()
+        except (OSError, ValueError) as e:
+            log.warning("LampArray keyboard %s not usable: %s", path, e)
+            if self.fd is not None:
+                os.close(self.fd)
+            self.fd = None
+
+    @property
+    def available(self):
+        return self.fd is not None
+
+    # ---------------------------------------------------------------- feature reports
+    def _get(self, name):
+        """Reads a feature report: {usage: [values]}."""
+        import fcntl
+        rid, report = self.reports[name]
+        buf = bytearray(report["size"])
+        buf[0] = rid
+        fcntl.ioctl(self.fd, SpectrumController._ioc(0x07, len(buf)), buf, True)
+        return self._unpack(report, bytes(buf[1:] if rid else buf))
+
+    @staticmethod
+    def _unpack(report, data):
+        values = {}
+        for usage, offset, size, _ in report["fields"]:
+            raw = int.from_bytes(data[offset // 8:(offset + size + 7) // 8], "little") >> (offset % 8)
+            values.setdefault(usage & 0xFFFF, []).append(raw & ((1 << size) - 1))
+        return values
+
+    def _set(self, name, values):
+        """Writes a feature report; values: {usage: [values in order]} (missing ones are 0)."""
+        import fcntl
+        rid, report = self.reports[name]
+        payload, used = 0, {}
+        for usage, offset, size, _ in report["fields"]:
+            n = used.get(usage & 0xFFFF, 0)
+            used[usage & 0xFFFF] = n + 1
+            seq = values.get(usage & 0xFFFF, [])
+            value = seq[n] if n < len(seq) else 0
+            payload |= (int(value) & ((1 << size) - 1)) << offset
+        body = payload.to_bytes(report["size"] - (1 if rid else 0), "little")
+        buf = (bytes([rid]) + body) if rid else body
+        with self._lock:
+            fcntl.ioctl(self.fd, SpectrumController._ioc(0x06, len(buf)), buf)
+
+    def _channel_max(self, name, usage):
+        """The largest value a colour channel takes in a report (its logical maximum), 255 when unknown."""
+        for u, _, _, lmax in self.reports[name][1]["fields"]:
+            if u & 0xFFFF == usage and lmax > 0:
+                return lmax
+        return 255
+
+    def _read_lamps(self):
+        attrs = self._get(self.ATTRIBUTES)
+        count = attrs.get(self.LAMP_COUNT, [0])[0]
+        if not count:
+            raise OSError("the device reports no lamps")
+        self.interval = max(0.016, attrs.get(self.MIN_INTERVAL, [0])[0] / 1e6)
+        for lamp in range(count):
+            self._set(self.ATTR_REQUEST, {self.LAMP_ID: [lamp]})
+            info = self._get(self.ATTR_RESPONSE)
+            self.lamps.append((info.get(self.LAMP_ID, [lamp])[0], info.get(self.POS_X, [lamp])[0],
+                               info.get(self.POS_Y, [0])[0]))
+        xs = [x for _, x, _ in self.lamps]
+        low, high = min(xs), max(xs)
+        for lamp_id, x, _ in self.lamps:
+            band = 0 if high == low else min(3, int((x - low) * 4 / (high - low + 1)))
+            self.zones[band].append(lamp_id)
+        self.batch = sum(1 for u, *_ in self.reports[self.MULTI][1]["fields"] if u & 0xFFFF == self.LAMP_ID)
+        self.max = {c: self._channel_max(self.MULTI, c) for c in (self.RED, self.GREEN, self.BLUE, self.INTENSITY)}
+        log.info("LampArray keyboard: %d lamps (kind %s), %d per update, zones %s", count,
+                 attrs.get(self.KIND, ["?"])[0], self.batch, [len(z) for z in self.zones])
+
+    def describe(self):
+        """The lamps for a keyboard report: id, x and y in micrometres, and the zone each is in."""
+        zone = {lamp: z for z, lamps in enumerate(self.zones) for lamp in lamps}
+        return {"lamps": [{"id": i, "x": x, "y": y, "zone": zone.get(i)} for i, x, y in self.lamps],
+                "per_update": self.batch, "min_interval_ms": round(self.interval * 1000, 1)}
+
+    def _take_control(self):
+        if self._autonomous is not False:
+            self._set(self.CONTROL, {self.AUTONOMOUS: [0]})
+            self._autonomous = False
+
+    def release(self):
+        """Gives the lighting back to the keyboard's own (autonomous) mode."""
+        self._stop_animation()
+        if self.available:
+            self._set(self.CONTROL, {self.AUTONOMOUS: [1]})
+            self._autonomous = True
+
+    def _paint(self, colors):
+        """colors: {lamp id: (r, g, b)} with 0-255 channels, sent in as few reports as the device allows."""
+        self._take_control()
+        items = list(colors.items())
+        top = [self.max[c] for c in (self.RED, self.GREEN, self.BLUE)]
+        for start in range(0, len(items), max(1, self.batch)):
+            chunk = items[start:start + self.batch]
+            last = start + self.batch >= len(items)
+            self._set(self.MULTI, {
+                self.MULTI_COUNT: [len(chunk)], self.FLAGS: [1 if last else 0],
+                self.LAMP_ID: [lamp for lamp, _ in chunk],
+                self.RED: [round(c[0] * top[0] / 255) for _, c in chunk],
+                self.GREEN: [round(c[1] * top[1] / 255) for _, c in chunk],
+                self.BLUE: [round(c[2] * top[2] / 255) for _, c in chunk],
+                self.INTENSITY: [self.max[self.INTENSITY]] * len(chunk)})
+
+    def _zone_colors(self, colors, scale=1.0):
+        colors = (list(colors) + [(0, 0, 0)] * 4)[:4]
+        return {lamp: tuple(int(v * scale) for v in colors[z]) for z, lamps in enumerate(self.zones) for lamp in lamps}
+
+    # ---------------------------------------------------------------- animations (Breath, Wave, Hue)
+    def _stop_animation(self):
+        self._animation = None
+        thread, self._thread = self._thread, None
+        if thread and thread.is_alive():
+            thread.join(timeout=1)
+
+    def _animate(self, data):
+        import colorsys
+        import math
+        import threading
+        import time
+        self._stop_animation()
+        self._animation = token = object()
+        scale = data["scale"]
+        period = {1: 6.0, 2: 4.0, 3: 2.5, 4: 1.5}.get(data["speed"], 4.0)
+        xs = {lamp: x for lamp, x, _ in self.lamps}
+        low, high = min(xs.values()), max(xs.values())
+        sign = -1 if data["direction"] == "RTL" else 1
+
+        def frame(t):
+            if data["effect"] == "breath":
+                level = 0.5 - 0.5 * math.cos(2 * math.pi * t / period)
+                return self._zone_colors(data["colors"], scale * (0.05 + 0.95 * level))
+            if data["effect"] == "hue":
+                r, g, b = colorsys.hsv_to_rgb((t / (period * 2)) % 1, 1, 1)
+                return {lamp: (int(r * 255 * scale), int(g * 255 * scale), int(b * 255 * scale)) for lamp in xs}
+            out = {}                                                  # wave: a rainbow moving across the keys
+            for lamp, x in xs.items():
+                pos = 0 if high == low else (x - low) / (high - low)
+                r, g, b = colorsys.hsv_to_rgb((pos - sign * t / period) % 1, 1, 1)
+                out[lamp] = (int(r * 255 * scale), int(g * 255 * scale), int(b * 255 * scale))
+            return out
+
+        def run():
+            start = time.monotonic()
+            while self._animation is token:
+                try:
+                    self._paint(frame(time.monotonic() - start))
+                except OSError as e:
+                    log.error("LampArray animation stopped: %s", e)
+                    return
+                time.sleep(max(self.interval, 0.033))
+
+        self._thread = threading.Thread(target=run, daemon=True)
+        self._thread.start()
+
+    # ---------------------------------------------------------------- the 4-zone interface
+    def build_control_string(self, effect, colors=None, speed=1, brightness=1, wave_direction=None):
+        return {"effect": effect, "colors": [_rgb(c) for c in (colors or [])][:4], "speed": max(1, min(4, speed)),
+                "scale": self.LOW if brightness == 1 else 1.0, "direction": (wave_direction or "LTR").upper()}
+
+    def send_control_string(self, data):
+        if not self.available:
+            return False
+        try:
+            if data["effect"] in ("breath", "wave", "hue"):
+                if not (self._thread and self._thread.is_alive() and self._data == data):
+                    self._data = data
+                    self._animate(data)
+                return True
+            self._stop_animation()
+            self._data = data
+            if data["effect"] == "off":
+                self._paint({lamp: (0, 0, 0) for lamp, _, _ in self.lamps})
+            else:
+                self._paint(self._zone_colors(data["colors"], data["scale"]))
+            return True
+        except OSError as e:
+            log.error("Writing to the LampArray keyboard failed: %s", e)
+            return False
+
+    _data = None
+
+
 class WhiteBacklight:
     """
     A white keyboard backlight, through UPower (no password needed). Takes the 4-zone requests: any lit
@@ -353,6 +575,8 @@ def lighting_controller(kind, detail):
         return SpectrumController(detail)
     if kind == "rgb4":
         return LedController(detail)
+    if kind == "lamparray":
+        return LampArrayController(detail)
     if kind == "white":
         return WhiteBacklight(detail)
     return None

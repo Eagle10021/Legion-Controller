@@ -217,7 +217,7 @@ ColumnLayout {
         glyph: "bug-outline"
         lobes: 8
 
-        Hint { text: "Something not working, an idea, or a per-key keyboard to help add per-key colours? Reports go to the project's GitHub page; nothing is sent until you submit it there." }
+        Hint { text: "Something not working, an idea, or a keyboard whose colours the app can't change yet? Reports go to the project's GitHub page; nothing is sent until you submit it there." }
         Btn {
             tone: "filled"
             glyph: "send"
@@ -258,12 +258,14 @@ ColumnLayout {
         width: 520
         closePolicy: step === "naming" ? T.Popup.NoAutoClose : T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
         title: step === "choose" ? "What would you like to report?"
-             : step === "permission" ? "Per-key keyboard report"
+             : step === "permission" ? (perKey ? "Per-key keyboard report" : "Keyboard lighting report")
              : step === "naming" ? "Which key is white?" : "Report ready"
 
         property string step: "choose"
         property var state: ({})
         readonly property bool perKey: app.lightingKind === "spectrum"
+        // Every keyboard but the supported 4-zone one: unknown RGB chips (24-zone, LampArray) report their devices
+        readonly property bool canReport: app.lightingKind !== "rgb4"
 
         function show(s) { state = s; step = s.step; if (step === "naming") answer.take() }
         onClosed: if (step === "naming") api.reportFinish()
@@ -287,11 +289,14 @@ ColumnLayout {
             }
             Choice {
                 glyph: "keyboard-variant"
-                label: "My per-key keyboard"
-                enabled: report.perKey
+                label: report.perKey ? "My per-key keyboard" : "My keyboard's lighting"
+                enabled: report.canReport
                 opacity: enabled ? 1 : 0.5
                 hint: report.perKey ? "Reads the keyboard's key map and lets you name each key, to help add per-key colours."
-                                    : "Only for per-key RGB keyboards. This laptop's keyboard: " + app.model.lighting_label + "."
+                    : app.lightingKind === "lamparray" ? "Reads the keyboard's lamps and where they are, to check the four zones line up."
+                    : report.canReport ? "Colours Legion Control can't change, such as a 24-zone keyboard? Lists this laptop's "
+                                         + "lighting devices so support can be added. Found so far: " + app.model.lighting_label + "."
+                    : "This laptop's 4-zone keyboard is already supported."
                 onClicked: report.step = "permission"
             }
         }
@@ -312,9 +317,12 @@ ColumnLayout {
                 wrapMode: Text.WordWrap
                 font.pixelSize: 13
                 color: md.surfaceVariantText
-                text: "• read your laptop's model and what the keyboard chip reports (its key grid and saved effects)\n"
-                      + "• then light one key at a time in white so you can type what is printed on it; your lighting is "
-                      + "put back afterwards, and you can stop at any time and carry on later\n"
+                text: (report.perKey
+                       ? "• read your laptop's model and what the keyboard chip reports (its key grid and saved effects)\n"
+                         + "• then light one key at a time in white so you can type what is printed on it; your lighting is "
+                         + "put back afterwards, and you can stop at any time and carry on later\n"
+                       : "• read your laptop's model and list its HID and USB devices (ids, names and report layout), "
+                         + "to see which chip drives the keyboard lighting; nothing is written to the keyboard\n")
                       + "• save it to " + "~/legion-keyboard-report.json and copy it, ready to paste into the GitHub form\n\n"
                       + "No user name, host name or anything personal is included, and nothing is sent until you submit the form."
             }
@@ -322,8 +330,10 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Btn { tone: "text"; text: "Cancel"; onClicked: report.close() }
                 Item { Layout.fillWidth: true }
-                Btn { tone: "tonal"; text: "Only read"; onClicked: report.show(api.reportStart(false)) }
-                Btn { tone: "filled"; glyph: "check"; text: "Allow and start"; onClicked: report.show(api.reportStart(true)) }
+                Btn { tone: report.perKey ? "tonal" : "filled"; text: report.perKey ? "Only read" : "Allow and read"
+                      onClicked: report.show(api.reportStart(false)) }
+                Btn { tone: "filled"; glyph: "check"; text: "Allow and start"; visible: report.perKey
+                      onClicked: report.show(api.reportStart(true)) }
             }
         }
 
@@ -376,11 +386,17 @@ ColumnLayout {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 font.pixelSize: 14
-                text: !report.state.found ? "The keyboard chip didn't answer, so only the laptop details were saved. Sending it still helps."
+                text: app.lightingKind === "lamparray" ? "The report lists the keyboard's lamps and the laptop's lighting devices; it is saved to "
+                                                         + report.state.file + " and copied, so you can paste it into the form."
+                      : !report.perKey ? "Legion Control can't change this keyboard's colours yet. The report lists the laptop's "
+                                       + "lighting devices; it is saved to " + report.state.file + " and copied, so you can "
+                                       + "paste it into the form."
+                      : !report.state.found ? "The keyboard chip didn't answer, so only the laptop details were saved. Sending it still helps."
                       : report.state.named + " of " + report.state.keys + " lights named. The report is saved to "
                         + report.state.file + " and copied, so you can paste it into the form."
             }
-            Hint { text: "Your keyboard lighting is back to normal. Run the report again any time to name the rest." }
+            Hint { visible: report.perKey
+                   text: "Your keyboard lighting is back to normal. Run the report again any time to name the rest." }
             RowLayout {
                 Layout.fillWidth: true
                 Btn { tone: "text"; text: "Close"; onClicked: report.close() }
