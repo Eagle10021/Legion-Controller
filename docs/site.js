@@ -130,14 +130,12 @@ fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {headers: {Accept:
 const EXAMPLE = `sys_vendor=LENOVO
 product_version=Legion 5 15ACH6H
 product_name=82JU
-Bus 001 Device 003: ID 048d:c101 Integrated Technology Express, Inc. ITE Device(8910)
+Bus 001 Device 004: ID 048d:c101 Integrated Technology Express, Inc. ITE Device(8910)
 Bus 003 Device 002: ID 048d:c965 Integrated Technology Express, Inc. ITE Device(8295)
-/sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode
-/sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/fn_lock
-/sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/usb_charging
-/sys/bus/platform/drivers/legion/legion
-/sys/class/leds/platform::kbd_backlight
-/sys/class/power_supply/BAT0/charge_types`;
+/sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode  /sys/class/leds/platform::kbd_backlight
+/sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/fn_lock            /sys/class/power_supply/BAT0/charge_types
+/sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/usb_charging       /sys/firmware/acpi/platform_profile
+/sys/bus/platform/drivers/legion/legion`;
 
 function generation(code) {
     const m = /^\d{2}[A-Z]{2,4}?(\d{1,2})[A-Z]?$/.exec(code || "");
