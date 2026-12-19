@@ -74,4 +74,66 @@ Item {
             }
         }
     }
+
+    // Zone editor: each zone break is outlined through the gaps between the keys; handles along the top edge split
+    // the zones at a gap between light strips (+) or join them (x), and hovering a + previews where the split runs
+    Repeater {
+        model: app.editingZones ? app.zoneGaps : []
+        Item {
+            id: gap
+            required property var modelData         // [x, is a zone break, outline polylines]
+            required property int index
+            readonly property bool brk: modelData[1]
+            readonly property bool shown: brk || hit.containsMouse
+            anchors.fill: parent
+
+            Repeater {
+                model: gap.shown ? gap.modelData[2] : []
+                Shape {
+                    required property var modelData
+                    anchors.fill: parent
+                    preferredRendererType: Shape.CurveRenderer
+                    ShapePath {
+                        strokeColor: "#ffffff"
+                        strokeWidth: gap.brk ? 2.5 : 1.5
+                        strokeStyle: gap.brk ? ShapePath.SolidLine : ShapePath.DashLine
+                        dashPattern: [3, 3]
+                        fillColor: "transparent"
+                        capStyle: ShapePath.RoundCap
+                        joinStyle: ShapePath.RoundJoin
+                        PathPolyline {
+                            path: modelData.map(p => Qt.point(p[0] * board.unit, p[1] * board.unit))
+                        }
+                    }
+                }
+            }
+            Rectangle {   // handle on the keyboard's top edge, where the gap between light strips is
+                x: gap.modelData[0] * board.unit - width / 2
+                y: 10 * board.unit - height / 2
+                width: 14
+                height: 14
+                radius: 7
+                color: gap.brk ? "#ffffff" : hit.containsMouse ? "#d0d0d8" : "#3a3a42"
+                border.width: 1
+                border.color: gap.brk ? "#ffffff" : "#5a5a64"
+                Icon {
+                    anchors.centerIn: parent
+                    name: gap.brk ? "close" : "plus"
+                    size: 10
+                    color: gap.brk || hit.containsMouse ? "#18181c" : "#d0d0d8"
+                }
+                MouseArea {
+                    id: hit
+                    anchors { fill: parent; margins: -3 }
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: api.toggleZoneBreak(gap.index + 1)
+                }
+                Tip {
+                    text: gap.brk ? "Join the zones here" : "Split the zone here"
+                    shown: hit.containsMouse
+                }
+            }
+        }
+    }
 }

@@ -1,7 +1,7 @@
 """Everything Legion Control does, independent of which window design is showing.
 
-A design (the classic window in app.py or the Material 3 Expressive one in expressive/) subclasses Controller and
-provides the host methods listed below.
+The window (the Material 3 Expressive design in expressive/) subclasses Controller and provides the host methods
+listed below.
 
 Host methods:
     after(ms, fn) -> job, after_cancel(job)      timers on the UI thread
@@ -26,6 +26,8 @@ import threading
 import time
 
 from . import attention
+from . import hardware
+from . import seasons
 from . import loaf
 from . import automations as auto
 from . import dashboard
@@ -41,11 +43,18 @@ from . import wallpaper as wp
 from .desktop import AIEngines
 from .ha_link import HALink
 from . import keyboard_report as kr
+from . import keyboard_layout as kb
 from . import model
 from .hardware import (LedController, PowerController, lighting_controller, platform_profile_choices, read_platform_profile,
                        set_platform_profile)
 from .phone_api import PhoneAPI
 from .util import hex_to_rgb, rgb_to_hex
+
+
+def stretch(colors, n):
+    """A colour list resized to n zones: each colour keeps its share of the keyboard, left to right."""
+    colors = list(colors) or ["39c5bb"]
+    return [colors[i * len(colors) // n] for i in range(n)]
 
 log = logging.getLogger(__name__)
 
@@ -87,8 +96,14 @@ class Controller:
         self.brightness = "Low"
         self.speed = 2
         self.direction = "LTR"
-        self.colors = ["39c5bb"] * 4
-        self.last_on = ["39c5bb"] * 4
+        self.zone_breaks = None                 # zone keyboards only: where each zone starts (see set_zone_breaks)
+        self.zone_count, self.key_zones, self.zone_bands = 4, list(kb.KEY_ZONES), list(kb.ZONE_BANDS)
+        self.editing_zones = False
+        if self.lighting_kind == "lamparray":
+            saved = self.conf.get("zone_breaks")
+            self._set_layout(self.led.set_breaks(saved if isinstance(saved, list) else self.led.even_breaks(4)))
+        self.colors = ["39c5bb"] * self.zone_count
+        self.last_on = ["39c5bb"] * self.zone_count
         self.selected = -1
         self.history = list(self.conf["color_history"])
         self.pref_blink_opposite = self.make_var(self.conf["pref_blink_opposite"])
@@ -119,7 +134,7 @@ class Controller:
         self.charge_mode = self.power.current_mode()
         self.blink_on = True
         self.sw_step = 0
-        self.sw_colors = ["000000"] * 4
+        self.sw_colors = ["000000"] * self.zone_count
         self.battery = batt.read_battery(self.battery_path, self.power.get_conservation())
         # only the RAM speed is cached (reading it asks for the password); everything else is read live each time
         cached = cfg.load_json(cfg.SYSINFO_CACHE)
@@ -251,11 +266,69 @@ class Controller:
         self.shutdown()
         launch.restart(updater.CURRENT)
 
-    def switch_design(self, design):
-        """Remembers the chosen design and restarts the app in it."""
-        self.conf["design"] = design
-        self.shutdown()
-        launch.restart(self.app_dir)
+    # ------------------------------------------------------------------ zone layout (zone keyboards)
+    def custom_zones(self):
+        """True when the keyboard's zones can be laid out by the user (LampArray zone keyboards)."""
+        return self.lighting_kind == "lamparray"
+
+    def _set_layout(self, breaks):
+        self.zone_breaks = breaks
+        self.zone_count = len(breaks) + 1
+        self.key_zones, self.zone_bands = kb.zone_layout(self.led.zone_edges())
+
+    def zone_gaps(self):
+        """The gaps between lamps for the zone editor: (x in layout units, is a zone break, the split's outline
+        through the key gaps as polylines)."""
+        if not self.custom_zones():
+            return []
+        left, right = kb.ZONE_BANDS[0][0], kb.ZONE_BANDS[-1][1]
+        gaps = []
+        for k, f in enumerate(self.led.gap_edges()):
+            x = left + f * (right - left)
+            gaps.append((x, k + 1 in self.zone_breaks, kb.split_path(x)))
+        return gaps
+
+    def set_zone_breaks(self, breaks):
+        """New zone layout: colours keep their place on the keyboard (a split zone gives both halves its colour,
+        merged zones take the left one's), and the selection is cleared."""
+        if not self.custom_zones():
+            return
+        self.cancel_fade()
+        old_breaks, old_colors, old_last = self.zone_breaks, list(self.colors), list(self.last_on)
+        self._set_layout(self.led.set_breaks(breaks))
+        lamps = len(self.led.lamps)
+
+        def per_lamp(colors, brks):
+            bounds = [0] + brks + [lamps]
+            return [colors[z] for z in range(len(bounds) - 1) for _ in range(bounds[z + 1] - bounds[z])]
+
+        starts = [0] + self.zone_breaks
+        self.colors = [per_lamp(old_colors, old_breaks)[s] for s in starts]
+        self.last_on = [per_lamp(old_last, old_breaks)[s] for s in starts]
+        self.sw_colors = ["000000"] * self.zone_count
+        self.selected = -1
+        self.conf["zone_breaks"] = self.zone_breaks
+        self.zones_changed()
+        self.sync_color_fields(self.colors[0])
+        self.changed()
+
+    def toggle_zone_break(self, position):
+        """Splits the zones at a gap between lamps (1 = after the first lamp), or merges them there."""
+        if self.custom_zones():
+            self.set_zone_breaks(sorted(set(self.zone_breaks) ^ {int(position)}))
+
+    def even_zones(self, n):
+        """Preset: n zones of equal size."""
+        if self.custom_zones():
+            self.set_zone_breaks(self.led.even_breaks(n))
+
+    def set_editing_zones(self, on):
+        self.editing_zones = bool(on) and self.custom_zones()
+        self.zones_changed()
+
+    def zones_changed(self):
+        """The zone layout or the editor changed; the designs redraw the keyboard (overridden there)."""
+        self.refresh_controls()
 
     # ------------------------------------------------------------------ zone / colour editing
     def select_zone(self, index):
@@ -267,8 +340,8 @@ class Controller:
             self.apply_settings()
 
     def targets(self):
-        """Zones that colour edits apply to: the selected one, or all four when none is selected."""
-        return [self.selected] if self.selected != -1 else [0, 1, 2, 3]
+        """Zones that colour edits apply to: the selected one, or all of them when none is selected."""
+        return [self.selected] if self.selected != -1 else list(range(self.zone_count))
 
     def set_color(self, hex_val, remember=False, from_picker=False):
         self.cancel_fade()
@@ -297,19 +370,22 @@ class Controller:
         self.changed()
 
     def gradient(self):
-        c1, c4 = hex_to_rgb(self.colors[0]), hex_to_rgb(self.colors[3])
-        for i, t in ((1, 1 / 3), (2, 2 / 3)):
+        n = self.zone_count
+        c1, c4 = hex_to_rgb(self.colors[0]), hex_to_rgb(self.colors[-1])
+        for i in range(1, n - 1):
+            t = i / (n - 1)
             self.colors[i] = rgb_to_hex(a + (b - a) * t for a, b in zip(c1, c4))
             self.last_on[i] = self.colors[i]
-        if self.selected in (1, 2):
+        if 0 < self.selected < n - 1:
             self.sync_color_fields(self.colors[self.selected])
         self.changed()
 
     def wallpaper_zones(self, zone_colours, selected_only):
         """What the zones get from four wallpaper colours: patterns that use one colour take the first, and with one
         zone selected (and selected_only) only that zone changes. Returns {zone: 'rrggbb'}."""
+        zone_colours = stretch(zone_colours, self.zone_count)
         if fx.colour_use(self.effect) == "single":
-            zone_colours = [zone_colours[0]] * 4
+            zone_colours = [zone_colours[0]] * self.zone_count
         if selected_only and self.selected != -1:
             return {self.selected: zone_colours[self.selected]}
         return dict(enumerate(zone_colours))
@@ -431,8 +507,10 @@ class Controller:
             self.finish_fade(new)
             return
         order = random.sample(list(changes), len(changes))
+        # about four seconds for the whole keyboard however many zones it has
+        stagger = self.FADE_STAGGER * 4 / max(4, len(order))
         self._fade = {"order": order, "from": {i: self.colors[i] for i in changes}, "to": changes,
-                      "t0": time.monotonic(), "all": new}
+                      "t0": time.monotonic(), "all": new, "stagger": stagger}
         self.fade_step()
 
     def fade_step(self):
@@ -441,10 +519,10 @@ class Controller:
             return
         elapsed = time.monotonic() - f["t0"]
         for k, zone in enumerate(f["order"]):
-            t = max(0.0, min(1.0, (elapsed - k * self.FADE_STAGGER) / self.FADE_LENGTH))
+            t = max(0.0, min(1.0, (elapsed - k * f["stagger"]) / self.FADE_LENGTH))
             t = t * t * (3 - 2 * t)                                  # ease in and out
             self.colors[zone] = wp.mix(f["from"][zone], f["to"][zone], t)
-        if elapsed >= (len(f["order"]) - 1) * self.FADE_STAGGER + self.FADE_LENGTH:
+        if elapsed >= (len(f["order"]) - 1) * f["stagger"] + self.FADE_LENGTH:
             self._fade = self._fade_job = None
             for zone, c in f["to"].items():
                 self.colors[zone] = c
@@ -538,6 +616,13 @@ class Controller:
             hw_effect = "off"
         data = self.led.build_control_string(hw_effect, colors, self.speed, 2 if self.brightness == "High" else 1,
                                              self.direction if hw_effect == "wave" else None)
+        if not isinstance(self.led, hardware.WhiteBacklight) and not self._flashing and not self._show_step:
+            if hw_effect == "off":
+                hardware.backlight_off()
+            elif hardware.wake_backlight(2 if self.brightness == "High" else 1):
+                forget = getattr(self.led, "forget_state", None)
+                if forget:
+                    forget()           # the chip gets the colours again after coming back on
         # An attention flash owns the keyboard; the state set here is sent when the flash ends
         ok = self._flashing or self._show_step or self.led.send_control_string(data)
         if not ok:
@@ -579,7 +664,8 @@ class Controller:
             self._flash_step += 1
             if self.led and self.led.available and not self.identifier:
                 color = self._flash_color if lit else "000000"
-                self.led.send_control_string(self.led.build_control_string("static", [color] * 4, 1, 2))
+                hardware.wake_backlight(2, now=True)
+                self.led.send_control_string(self.led.build_control_string("static", [color] * self.zone_count, 1, 2))
         elif self._flashing:
             self.stop_flash()
         self.after(delay, self.attention_loop)
@@ -719,7 +805,8 @@ class Controller:
             "keyboard": {"effect": self.effect, "effect_label": fx.EFFECT_LABELS.get(self.effect, self.effect),
                          "colors": list(self.colors), "brightness": "Off" if self.effect == "off" else self.brightness,
                          "speed": self.speed, "profile": self.profile_var.get(), "profiles": list(self.profiles),
-                         "effects": fx.ALL_EFFECTS},
+                         "effects": [e for e in fx.ALL_EFFECTS if e not in fx.SEASONAL_EFFECTS
+                                     or e == (seasons.current() or {}).get("effect")]},
         }
 
     def publish_ha(self, force=False):
@@ -750,12 +837,12 @@ class Controller:
                 self.effect, self.sw_step = match, 0
         hex_re = r"#?[0-9a-fA-F]{6}"
         if isinstance(cmd.get("color"), str) and re.fullmatch(hex_re, cmd["color"]):
-            self.colors = [cmd["color"].lstrip("#").lower()] * 4
+            self.colors = [cmd["color"].lstrip("#").lower()] * self.zone_count
             if self.effect == "off":
                 self.effect = "static"
-        if isinstance(cmd.get("colors"), list) and len(cmd["colors"]) == 4 and all(
+        if isinstance(cmd.get("colors"), list) and 1 <= len(cmd["colors"]) <= 64 and all(
                 isinstance(c, str) and re.fullmatch(hex_re, c) for c in cmd["colors"]):
-            self.colors = [c.lstrip("#").lower() for c in cmd["colors"]]
+            self.colors = stretch([c.lstrip("#").lower() for c in cmd["colors"]], self.zone_count)
         bright = str(cmd.get("brightness", "")).lower()
         if bright == "off":
             self.effect = "off"
@@ -903,6 +990,8 @@ class Controller:
             self._watcher = auto.Watcher(os.path.join(cfg.CONFIG_DIR, "automation-state.json"))
         try:
             for kind, detail in self._watcher.poll():
+                if kind == "resume":
+                    self.after_resume()
                 ran = []
                 for rule in list(self.automations):
                     if auto.matches(rule, kind, detail):
@@ -910,9 +999,34 @@ class Controller:
                         ran.append(rule.get("id"))
                 if kind in ("ac_on", "ac_off"):
                     self._watcher.applied(detail, ran)
+                if ran or kind != "time":                  # the time event comes every minute; only log matches
+                    names = [(self.find_automation(i) or {}).get("name") or i for i in ran]
+                    self.automation_log(kind, detail, f"ran {', '.join(names)}" if ran else "no rule for it")
         except Exception:
             log.exception("Automation check failed")
         self.after(2000, self.automation_loop)
+
+    def after_resume(self):
+        """Keyboard controllers can lose their state while asleep: send the lighting again."""
+        forget = getattr(self.led, "forget_state", None)
+        if forget:
+            forget()
+        if self.led and self.led.available:
+            self.apply_settings()
+
+    AUTOMATION_LOG = os.path.join(cfg.CACHE_DIR, "automations.log")
+
+    def automation_log(self, kind, detail, result):
+        """One line per event the automations saw: time | trigger | detail | result. Kept to about 200 KB."""
+        line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} | {kind} | {detail if detail is not None else '-'} | {result}\n"
+        try:
+            os.makedirs(os.path.dirname(self.AUTOMATION_LOG), exist_ok=True)
+            if os.path.exists(self.AUTOMATION_LOG) and os.path.getsize(self.AUTOMATION_LOG) > 200_000:
+                os.replace(self.AUTOMATION_LOG, self.AUTOMATION_LOG + ".1")
+            with open(self.AUTOMATION_LOG, "a") as f:
+                f.write(line)
+        except OSError:
+            pass
 
     def run_automation(self, rule):
         """Runs a rule's steps: lighting and profiles here, the slower device changes one after another in a thread."""
@@ -945,8 +1059,10 @@ class Controller:
                 for fn in slow:
                     try:
                         fn()
-                    except Exception:
+                    except Exception as e:
                         log.exception("Automation step failed")
+                        self.call_soon(lambda e=e: self.automation_log("step", rule.get("name") or rule.get("id"),
+                                                                       f"failed: {e}"))
                 self.call_soon(lambda: self.read_devices(rates=True))
 
             threading.Thread(target=work, daemon=True).start()
@@ -1004,7 +1120,8 @@ class Controller:
         p = {**cfg.DEFAULT_PROFILE, **self.profiles[name]}
         self.effect, self.brightness = p["effect"], p["brightness"]
         self.speed, self.direction = int(p["speed"]), p["wave_direction"]
-        self.colors = [c.lstrip("#").lower() for c in (list(p["colors"]) + ["39c5bb"] * 4)[:4]]
+        saved = [c.lstrip("#").lower() for c in p["colors"]] or ["39c5bb"]
+        self.colors = stretch(saved, self.zone_count)
         self.last_on = [c if c != "000000" else "39c5bb" for c in self.colors]
         self.profile_var.set(name)
         self.sw_step = 0
@@ -1116,7 +1233,8 @@ class Controller:
         if self.led and getattr(self.led, "available", False) and not (self._flashing or self._show_step
                                                                         or self.identifier):
             try:
-                self.led.send_control_string(self.led.build_control_string("static", [loaf.AMBER] * 4, 1, 2))
+                hardware.wake_backlight(2, now=True)
+                self.led.send_control_string(self.led.build_control_string("static", [loaf.AMBER] * self.zone_count, 1, 2))
                 self._show_step = 1                       # keeps apply_settings off the keyboard during the pulse
                 self.after(900, self._end_structural_pulse)
             except Exception:
@@ -1211,10 +1329,11 @@ class Controller:
             return
         t = self._show_step / frames
         colors = []
-        for zone in range(4):
-            r, g, b = colorsys.hsv_to_rgb((t * 2.5 + zone * 0.12) % 1.0, 1.0, 1.0)
+        for zone in range(self.zone_count):
+            r, g, b = colorsys.hsv_to_rgb((t * 2.5 + zone * 0.48 / self.zone_count) % 1.0, 1.0, 1.0)
             colors.append(f"{int(r * 255):02x}{int(g * 255):02x}{int(b * 255):02x}")
         try:
+            hardware.wake_backlight(2, now=True)
             self.led.send_control_string(self.led.build_control_string("static", colors, self.speed, 2, None))
         except Exception:
             log.exception("Light show frame failed")
@@ -1353,8 +1472,7 @@ class Controller:
         details = {"Model": f"{m['name']} {m['code']}".strip(), "Generation": m.get("generation") or "unknown",
                    "Machine type": m["machine_type"], "BIOS": m["bios"], "Keyboard": m["lighting_label"],
                    "Legion module": "loaded" if m.get("legion_module") else "not installed",
-                   "OS": info.get("OS", ""), "Kernel": info.get("Kernel", ""),
-                   "Design": "Expressive" if self.conf.get("design") == "expressive" else "Classic"}
+                   "OS": info.get("OS", ""), "Kernel": info.get("Kernel", "")}
         return details
 
     def open_url(self, url):
@@ -1453,13 +1571,35 @@ class Controller:
                          daemon=True).start()
 
 
+_instance_lock = None
+
+
 def notify_running_instance():
-    """True if another instance was found (and told to show itself)."""
+    """True if another instance is running (it is asked to show its window). A lock file held for the app's lifetime
+    decides it, so a busy instance that answers the socket slowly still counts; the socket check also catches
+    versions before the lock existed."""
+    global _instance_lock
+    import fcntl
+    lock = open(INSTANCE_SOCKET + ".lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        locked_by_other = False
+    except OSError:
+        lock.close()
+        locked_by_other = True
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(1)
+            s.settimeout(3)
             s.connect(INSTANCE_SOCKET)
             s.sendall(b"show")
-        return True
+        answered = True
+    except socket.timeout:
+        answered = True                  # an instance owns the socket but is busy
     except OSError:
-        return False
+        answered = False
+    if locked_by_other or answered:
+        if not locked_by_other:
+            lock.close()
+        return True
+    _instance_lock = lock                # kept open (and locked) until the app exits; exec closes it
+    return False

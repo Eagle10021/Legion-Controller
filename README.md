@@ -11,7 +11,7 @@ Keyboard lighting, battery, charging and laptop controls for Lenovo Legion lapto
 * [Two designs](#two-designs) · [Features](#features)
 * [Install](#install)
   1. [Get the app and run it](#install)
-  2. [Material 3 Expressive design](#material-3-expressive-design-optional) (optional)
+  2. [Window packages](#window-packages)
   3. [Lighting access](#lighting-access-required) (required for the keyboard)
   4. [Charging and switch permissions](#charging-mode-permissions) (optional, skips password prompts)
   5. [LenovoLegionLinux module](#lenovolegionlinux-module-optional) (optional, adds the extra switches and fan sensors)
@@ -22,15 +22,13 @@ Keyboard lighting, battery, charging and laptop controls for Lenovo Legion lapto
 
 ## Two designs
 
-Legion Control has two looks with the same features, settings and profiles. Switch between them with the toggle in the header; the app restarts into the other one and remembers the choice.
+Legion Control is a Qt Quick window in Material 3 Expressive, with Material You colours that follow your wallpaper, or one of the themes. Light, dark or following the system.
 
-| **Material 3 Expressive** (new) | **Classic** (default) |
-| :--- | :--- |
-| Qt Quick window with Material You colours that follow your wallpaper, or one of the themes. Light, dark or following the system. | The original dark CustomTkinter window with theme accents. |
-| Switch it off with the **Expressive** toggle. | Switch to the new one with the **New design** toggle. |
-| ![Expressive design, light](images/expressive-light.png) | ![Classic design](images/classic.png) |
+![Legion Control, light](images/expressive-light.png)
 
-The Expressive design groups everything into six pages (Home, Lighting, Power, Automations, Settings and System), with shape-morphing buttons, spring animations, a wavy charging bar and a floating toolbar. It also adds power profile buttons (Quiet, Balanced, Performance) on the Power page.
+Up to version 3.2.2 there was also a classic CustomTkinter window; it was removed in 4.0.0 (December 2026) because keeping two windows in step was too much upkeep: every feature had to be built and tested twice, and the Expressive design is the one people use. Version 3.2.2 is still on the [releases page](https://github.com/Eagle10021/Legion-Controller/releases/tag/v3.2.2).
+
+The app groups everything into six pages (Home, Lighting, Power, Automations, Settings and System), with shape-morphing buttons, spring animations, a wavy charging bar and a floating toolbar. It also adds power profile buttons (Quiet, Balanced, Performance) on the Power page.
 
 ![Expressive design, Power page](images/expressive-power.png)
 
@@ -59,7 +57,7 @@ The Expressive design groups everything into six pages (Home, Lighting, Power, A
 
 **Automations**
 * Like Legion Toolkit's: when the **charger is plugged in or unplugged**, the **lid opens or closes**, at a **time of day** (chosen days) or when the app starts, run a list of steps: power profile, charging mode, a lighting profile or keyboard off, refresh rate, a laptop switch, or the microphone. The charger rules also catch up when the app starts: if the charger was plugged in or out while the laptop was off, the matching rule runs.
-* Each one can be switched off, run by hand or edited, in both designs (Expressive: the Automations page; classic: Laptop & Display → Automations). They run while the app is open, including from the tray.
+* Each one can be switched off, run by hand or edited on the Automations page. They run while the app is open, including from the tray.
 
 ![Automations page](images/expressive-automations.png)
 
@@ -77,7 +75,7 @@ Needs Python 3.10+, Tk, and on GNOME the AppIndicator extension for the tray ico
 curl -fsSL https://raw.githubusercontent.com/Eagle10021/Legion-Controller/main/install-online.sh | bash
 ```
 
-It goes into `~/.local/share/legion-control` with its own Python environment, a `legion-control` launcher, an app menu entry and autostart (in the tray). Options: `--classic-only` skips the Expressive design's packages, `--no-autostart` skips autostart. Run it again to reinstall.
+It goes into `~/.local/share/legion-control` with its own Python environment, a `legion-control` launcher, an app menu entry and autostart (in the tray). Option: `--no-autostart` skips autostart. Run it again to reinstall.
 
 **Updates:** the app checks GitHub Releases shortly after it starts and twice a day (switch this off under System → Updates). When there's a new version you get one desktop notification and an **Update** button; it downloads the release, installs any new packages, switches to it and restarts. Your settings and stats are kept, and the previous version stays installed as a fallback.
 
@@ -94,21 +92,9 @@ The app installs its own Python packages, but not system pieces: those need root
 
 System → Information shows the detected model, keyboard and whether the module is loaded.
 
-### Material 3 Expressive design (optional)
+### Window packages
 
-It needs PySide6 (Qt 6.9 or newer) and materialyoucolor. Without them the app runs in the classic design.
-
-```bash
-# Into the app's venv (run ./run.sh once first)
-venv/bin/pip install -r requirements-expressive.txt
-
-# On Arch, PySide6 can come from the repositories instead (the venv sees system packages)
-sudo pacman -S pyside6 && venv/bin/pip install materialyoucolor
-```
-
-Then turn on **New design** in the header. Material You colours are read from KDE (`kdeglobals`); on other desktops the Material You choice uses the default theme's colour, and the named themes work as usual.
-
-`./run.sh --classic` or `./run.sh --expressive` uses that design for one start, whatever is saved. If the new window can't load, the app opens the classic one and says so.
+The window needs PySide6 (Qt 6.9 or newer) and materialyoucolor; `run.sh` and the installer install them with the rest of `requirements.txt`. On Arch, PySide6 can come from the repositories instead (the venv sees system packages): `sudo pacman -S pyside6`. Material You colours are read from KDE (`kdeglobals`); on other desktops the Material You choice uses the default theme's colour, and the named themes work as usual.
 
 ### Lighting access (required)
 
@@ -132,7 +118,7 @@ System → Information lists the detected generation, keyboard type and whether 
 
 #### Have a per-key keyboard? Send in a report
 
-Per-key colours (painting single keys) need to know which of the chip's key codes is which key, and that differs between models. If your Legion has a per-key keyboard, the easiest way is in the app: **System → Report something → My per-key keyboard** (in the classic design: the information button → **Report something...**). It asks your permission, reads the keyboard, lights one key at a time for you to name, then copies the report and opens the GitHub form. From a terminal instead:
+Per-key colours (painting single keys) need to know which of the chip's key codes is which key, and that differs between models. If your Legion has a per-key keyboard, the easiest way is in the app: **System → Report something → My per-key keyboard**. It asks your permission, reads the keyboard, lights one key at a time for you to name, then copies the report and opens the GitHub form. From a terminal instead:
 
 ```bash
 ./keyboard-report.sh              # read-only: model, chip and key grid
@@ -141,7 +127,9 @@ Per-key colours (painting single keys) need to know which of the chip's key code
 
 Then open a [keyboard lighting report](https://github.com/Eagle10021/Legion-Controller/issues/new?template=per-key-keyboard.yml) and paste `~/legion-keyboard-report.json`. The report holds no personal details. `--identify` puts your own lighting back when it ends; `q` stops it, and running it again carries on where you left off.
 
-**Zone RGB (Dynamic Lighting) keyboards:** 2025 models such as the Legion 5 15IRX10 have a 24-zone RGB keyboard on a HID LampArray chip (ITE 8258, `048d:c195`). The app reads the lamps and their positions from the keyboard and drives them as four zones from left to right; Breath, Wave and Hue are animated by the app, since these keyboards store no effects. The lighting rule covers it, for the user logged in at the laptop only, because the same chip also carries the key input. *Built from the HID LampArray standard and tested against a simulated chip; reports from real keyboards are welcome.*
+**Zone RGB (Dynamic Lighting) keyboards:** 2025 models such as the Legion 5 15IRX10 have a 24-zone RGB keyboard on a HID LampArray chip (ITE 8258, `048d:c195`). The app reads the lamps and their positions from the keyboard and drives them as zones: four equal ones by default, or any layout set with **Edit zones** on the Lighting page, from one zone per light strip to a few wide ones; Breath, Wave and Hue are animated by the app, since these keyboards store no effects. The lighting rule covers it, for the user logged in at the laptop only, because the same chip also carries the key input. *Built from the HID LampArray standard and tested against a simulated chip; reports from real keyboards are welcome.*
+
+**If the colours don't change:** in the BIOS (F2 at power-on), set **Configuration → Default Lighting Controller** to **Application or Firmware**. With **Windows Dynamic Lighting or Firmware**, the keyboard ignores the app's colours.
 
 **Colours the app can't change at all?** Send the same report: in the app it is **System → Report something → My keyboard's lighting**. It only reads, and lists the laptop's HID and USB devices (ids, names, report layout and any Dynamic Lighting / LampArray device), which shows what chip drives the keyboard.
 
@@ -190,7 +178,7 @@ On newer kernels (7.3, for one) the charging modes are the battery's `charge_typ
 
 ## Is my copy the real one?
 
-**System → Structural support** (classic design: the information window) compares every file of the app with its release on GitHub, using the git hashes GitHub lists for the release tag, and `images/Senko_Loaf.png` shows the result: holding, cracked (files changed, missing or added) or missing. A fork, whose updater points at its own repository, is checked against that repository's releases. If the loaf itself is missing, **Put it back** downloads it from the release and checks it before writing it.
+**System → Structural support** compares every file of the app with its release on GitHub, using the git hashes GitHub lists for the release tag, and `images/Senko_Loaf.png` shows the result: holding, cracked (files changed, missing or added) or missing. A fork, whose updater points at its own repository, is checked against that repository's releases. If the loaf itself is missing, **Put it back** downloads it from the release and checks it before writing it.
 
 Anyone who can change the app can also change that check, so for proof, compare the install with the release without running any of the app's code:
 
@@ -204,7 +192,7 @@ diff -r -x __pycache__ -x venv "$tmp/Legion-Controller-$v" "$app" && echo "Match
 
 ## Reporting problems and ideas
 
-**System → Report something** (classic design: the information button → **Report something...**) opens a GitHub issue for a problem or an idea, with the laptop's model, generation, keyboard type, OS and kernel already filled in, and no user or host name. Per-key keyboards get the [guided keyboard report](#have-a-per-key-keyboard-send-in-a-report).
+**System → Report something** opens a GitHub issue for a problem or an idea, with the laptop's model, generation, keyboard type, OS and kernel already filled in, and no user or host name. Per-key keyboards get the [guided keyboard report](#have-a-per-key-keyboard-send-in-a-report).
 
 ## Home Assistant
 
@@ -242,8 +230,7 @@ To switch local AI engines from the phone, add `ai_engines` to the `phone` secti
 | Path | What's in it |
 | :--- | :--- |
 | `Legion_KBLight.py` | Launcher (kept under the old name so existing shortcuts work) |
-| `legion_control/controller.py` | Everything the app does, shared by both designs: lighting, loops, profiles, links, settings |
-| `legion_control/app.py` | The classic window: layout, events and dialogs |
+| `legion_control/controller.py` | Everything the app does, apart from the window: lighting, loops, profiles, links, settings |
 | `legion_control/expressive/` | The Material 3 Expressive design: `app.py` (host and tray), `scheme.py` (Material colours), `qml/` (pages and components) |
 | `legion_control/launch.py` | Chooses the design and restarts into the other one |
 | `legion_control/hardware.py` | USB packets for the ITE 8295 lighting chip; charging mode through `ideapad_acpi` |
@@ -251,7 +238,6 @@ To switch local AI engines from the phone, add `ai_engines` to the `phone` secti
 | `legion_control/battery.py` | Battery readings from `/sys/class/power_supply` |
 | `legion_control/devices.py` | Laptop switches (`ideapad_acpi`), refresh rate and screens off (`kscreen-doctor`), microphone (`pactl`, the selected real mic), charger and lid state |
 | `legion_control/automations.py` | Automation triggers, matching and step descriptions |
-| `legion_control/widgets.py` | Classic design's keyboard drawing, colour picker and icons |
 | `legion_control/keyboard_layout.py` | Key positions and zones of the keyboard drawing |
 | `legion_control/themes.py` | Themes and colour presets: one line each |
 | `legion_control/ha_link.py` | Home Assistant push and command server |

@@ -5,7 +5,6 @@
 #   curl -fsSL https://raw.githubusercontent.com/Eagle10021/Legion-Controller/main/install-online.sh | bash
 #
 # Options:
-#   --classic-only      skip the Material 3 Expressive design's packages (PySide6, ~200 MB)
 #   --no-autostart      don't start Legion Control (in the tray) when you log in
 #   --from DIR          install from a local copy instead of downloading (for testing)
 # Settings in ~/.config/legion-control are kept. Running it again reinstalls the latest release.
@@ -14,12 +13,10 @@ set -euo pipefail
 REPO="Eagle10021/Legion-Controller"
 HOME_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/legion-control"
 VENV="$HOME_DIR/venv"
-EXPRESSIVE=1
 AUTOSTART=1
 FROM=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --classic-only) EXPRESSIVE=0 ;;
         --no-autostart) AUTOSTART=0 ;;
         --from) FROM="$(cd "$2" && pwd)"; shift ;;
         *) echo "Unknown option: $1" >&2; exit 1 ;;
@@ -28,7 +25,7 @@ while [ $# -gt 0 ]; do
 done
 
 say() { printf '\033[1;35m==>\033[0m %s\n' "$*"; }
-command -v python3 >/dev/null || { echo "python3 is needed (and python3-venv / python3-tk on Debian/Ubuntu)." >&2; exit 1; }
+command -v python3 >/dev/null || { echo "python3 is needed (and python3-venv on Debian/Ubuntu)." >&2; exit 1; }
 
 mkdir -p "$HOME_DIR/versions"
 WORK="$(mktemp -d "$HOME_DIR/versions/.incoming-XXXXXX")"
@@ -73,10 +70,6 @@ fi
 say "Installing Python packages"
 "$VENV/bin/pip" install --quiet --upgrade pip
 "$VENV/bin/pip" install --quiet -r "$TARGET/requirements.txt"
-if [ "$EXPRESSIVE" = 1 ]; then
-    "$VENV/bin/pip" install --quiet -r "$TARGET/requirements-expressive.txt" \
-        || echo "The Expressive design's packages didn't install; the classic design still works."
-fi
 
 ln -sfn "versions/$VERSION" "$HOME_DIR/current.new"
 mv -Tf "$HOME_DIR/current.new" "$HOME_DIR/current"

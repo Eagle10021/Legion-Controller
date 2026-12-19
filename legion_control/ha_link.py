@@ -5,7 +5,7 @@ Push (laptop -> HA): sensor.legion_battery, sensor.legion_keyboard and sensor.le
 HA's REST API, on every change and at least every 30 s.
 
 Commands (HA -> laptop): an HTTP server on the configured address (meant to be the Tailscale IP):
-    POST /keyboard   JSON with any of: effect, color (all zones), colors (4), brightness (Low/High/Off),
+    POST /keyboard   JSON with any of: effect, color (all zones), colors (one per zone; other counts are spread), brightness (Low/High/Off),
                      speed (1-4), profile.   Needs "Authorization: Bearer <command_token>".
 Commands are queued; the UI thread picks them up (Tk must only be touched from its own thread).
 """

@@ -19,12 +19,6 @@ GridLayout {
             title: "Appearance"
             glyph: "palette"
             lobes: 12
-            SwitchRow {
-                title: "Material 3 Expressive design"
-                hint: "Switch off to restart in the classic design."
-                active: true
-                onFlipped: api.useClassicDesign()
-            }
             RowLayout {
                 spacing: 16
                 Label { Layout.fillWidth: true; text: "Colours"; font.pixelSize: 15 }
@@ -41,6 +35,20 @@ GridLayout {
                           {value: "Dark", label: "Dark", icon: "weather-night"}]
                 current: app.mode
                 onPicked: value => api.setMode(value)
+            }
+            SwitchRow {
+                title: "Seasonal themes"
+                hint: "Christmas in December and Halloween in October: the app's colours, a badge in the header and "
+                      + "a keyboard effect for the season. Your own colours come back afterwards."
+                active: app.seasonal
+                onFlipped: api.setSeasonal(!app.seasonal)
+            }
+            SwitchRow {
+                visible: app.seasonal
+                title: "Snow and embers"
+                hint: "Falling snow in December, rising embers in October, behind the pages."
+                active: app.seasonalDecorations
+                onFlipped: api.setSeasonalDecorations(!app.seasonalDecorations)
             }
             SwitchRow {
                 title: "Logo follows the system colour"

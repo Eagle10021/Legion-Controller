@@ -182,7 +182,8 @@ function checkLaptop(text) {
     else if (lampArrays.some(id => id.startsWith("048d:")))
         row("yes", "Zone RGB keyboard (Dynamic Lighting)",
             `<code>${lampArrays.find(id => id.startsWith("048d:"))}</code> is a LampArray keyboard, such as the 24-zone RGB of 2025 models. ` +
-            `The app splits its lamps into four zones from left to right. It needs the lighting rule from <a href="#install">the install steps</a>. ` +
+            `The app groups its light strips into zones, four by default or any layout you set with Edit zones. It needs the lighting rule from <a href="#install">the install steps</a>, ` +
+            `and the BIOS option <strong>Default Lighting Controller</strong> set to <strong>Application or Firmware</strong> (not Windows Dynamic Lighting or Firmware). ` +
             `New and not yet tested on a real keyboard: <a href="#report" data-report="perkey">a keyboard report</a> helps.`);
     else if (lampArrays.length)
         row("warn", "RGB keyboard the app can't drive yet",
@@ -248,14 +249,13 @@ $("#check-example").addEventListener("click", () => {
 
 // ================================================================ install builder
 const PREREQS = {
-    arch: "sudo pacman -S --needed python tk",
-    debian: "sudo apt install python3 python3-venv python3-tk",
-    fedora: "sudo dnf install python3 python3-tkinter",
-    suse: "sudo zypper install python3 python3-tk",
+    arch: "sudo pacman -S --needed python",
+    debian: "sudo apt install python3 python3-venv",
+    fedora: "sudo dnf install python3",
+    suse: "sudo zypper install python3",
 };
-const install = {distro: "arch", expressive: true, autostart: true, power: true, module: false};
+const install = {distro: "arch", autostart: true, power: true, module: false};
 const HINTS = {
-    expressive: "New design: the Material 3 window. Its packages are about 200 MB; without them you get the classic window.",
     autostart: "Start at login: the app starts in the tray, so automations and effects run without opening it.",
     power: "No password prompts: charging and power modes and the switches change without asking for your password.",
     module: "Legion kernel module: adds the touchpad and Windows key switches, overdrive, Hybrid mode and fan readings on supported models.",
@@ -266,7 +266,7 @@ function code(text) {
 }
 
 function renderSteps() {
-    const flags = [!install.expressive && "--classic-only", !install.autostart && "--no-autostart"].filter(Boolean);
+    const flags = [!install.autostart && "--no-autostart"].filter(Boolean);
     const command = `curl -fsSL ${RAW} | bash${flags.length ? " -s -- " + flags.join(" ") : ""}`;
     const steps = [];
     steps.push(`<h3>Install Python and Tk</h3><p>Python 3.10 or newer with Tk. You may have them already.</p>${code(PREREQS[install.distro])}`);

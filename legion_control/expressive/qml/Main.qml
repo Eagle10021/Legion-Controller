@@ -24,6 +24,12 @@ Window {
     visible: false
     onClosing: close => { close.accepted = false; api.hideToTray() }
 
+    Decoration {   // seasonal snow / embers, drawn first so it stays behind everything
+        anchors.fill: parent
+        z: -1
+        kind: app.season && app.seasonalDecorations ? app.season.decoration : ""
+    }
+
     function show_page(index) {
         if (index !== page) {
             page = index
@@ -95,6 +101,36 @@ Window {
                 color: md.surfaceVariantText
             }
         }
+        Rectangle {   // seasonal badge: the season's icon, with a greeting on its days
+            visible: !!app.season
+            Layout.alignment: Qt.AlignVCenter
+            Layout.leftMargin: 6
+            implicitWidth: badge.implicitWidth + 20
+            implicitHeight: 32
+            radius: 16
+            color: md.tertiaryContainer
+            Row {
+                id: badge
+                anchors.centerIn: parent
+                spacing: 6
+                Icon {
+                    name: app.season ? app.season.icon : "snowflake"
+                    size: 18
+                    color: md.tertiaryContainerText
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Label {
+                    visible: !!(app.season && app.season.greeting)
+                    text: app.season ? app.season.greeting : ""
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                    color: md.tertiaryContainerText
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+            Tip { text: app.season ? app.season.name + " theme (Settings → Seasonal themes)" : ""; shown: seasonHover.hovered }
+            HoverHandler { id: seasonHover }
+        }
         Item { Layout.fillWidth: true }
         Btn {
             visible: !!(app.update && app.update.available)
@@ -102,13 +138,6 @@ Window {
             glyph: "download"
             text: "Update to " + (app.update ? app.update.version : "")
             onClicked: updateSheet.open()
-        }
-        Label { text: "Expressive"; color: md.surfaceVariantText; font.pixelSize: 13 }
-        Toggle {
-            active: true
-            onFlipped: api.useClassicDesign()
-            Accessible.name: "Material 3 Expressive design"
-            Tip { text: "Switch off to restart in the classic design"; shown: parent.hovered }
         }
         Dropdown {
             Layout.leftMargin: 10
@@ -348,6 +377,58 @@ Window {
             }
         }
         Btn { Layout.alignment: Qt.AlignRight; tone: "filled"; text: "Nice"; onClicked: stats.close() }
+    }
+
+    // ------------------------------------------------------------------ what's new
+    Sheet {
+        id: whatsNewSheet
+        title: "What's new in " + app.appVersion
+        width: 520
+        Repeater {
+            model: app.whatsNew
+            RowLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 14
+                Rectangle {
+                    Layout.alignment: Qt.AlignTop
+                    implicitWidth: 40
+                    implicitHeight: 40
+                    radius: 14
+                    color: md.secondaryContainer
+                    Icon { anchors.centerIn: parent; name: modelData.icon; size: 22; color: md.secondaryContainerText }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: modelData.title; font.pixelSize: 15; font.weight: Font.Medium }
+                    Label {
+                        Layout.fillWidth: true
+                        text: modelData.text
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 13
+                        color: md.surfaceVariantText
+                    }
+                }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 6
+            Item { Layout.fillWidth: true }
+            Btn {
+                text: "Full changelog"
+                tone: "surface"
+                onClicked: Qt.openUrlExternally("https://legion.01blue.org/#updates")
+            }
+            Btn { text: "Got it"; onClicked: whatsNewSheet.close() }
+        }
+    }
+    Timer {   // opens once the window is up after an update
+        interval: 600
+        running: window.visible && app.whatsNew.length > 0 && !shown
+        property bool shown: false
+        onTriggered: { shown = true; whatsNewSheet.open() }
     }
 
     // ------------------------------------------------------------------ update

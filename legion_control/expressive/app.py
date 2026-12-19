@@ -13,6 +13,10 @@ from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QIcon, QImage,
 from PySide6.QtQml import QQmlApplicationEngine, QQmlPropertyMap
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 
+from .. import seasons
+from .. import whats_new
+from .. import settings as cfg
+from .. import __version__ as APP_VERSION
 from .. import automations as auto
 from .. import dashboard
 from .. import sensors as sensor_mod
@@ -103,7 +107,10 @@ class ExpressiveApp(Controller):
         self._scheme_key = None
         self._accent = "#" + T.theme(T.DEFAULT_THEME)["accent"].lstrip("#")
 
+        had_config = os.path.exists(cfg.CONFIG_PATH)
         self.init_state(app_dir)
+        self.whats_new = whats_new.pending(self.conf, had_config)
+        self.schedule_save()
         theme = self.conf["expressive_theme"]
         self.ui_theme = theme if theme in scheme.THEME_NAMES else scheme.MATERIAL_YOU
         mode = self.conf["expressive_mode"]
@@ -253,6 +260,10 @@ class ExpressiveApp(Controller):
             brightness="Off" if self.effect == "off" else self.brightness, speed=self.speed,
             direction=self.direction, selected=self.selected,
             zoneColors=["#" + c for c in self.colors],
+            keyRects=[[*key, zone] for key, zone in zip(kb.KEYS, self.key_zones)],
+            zoneBands=[list(band) for band in self.zone_bands], customZones=self.custom_zones(),
+            editingZones=self.editing_zones, zoneGaps=[[x, brk, paths] for x, brk, paths in self.zone_gaps()],
+            zonePresets=self.led.zone_choices() if self.custom_zones() else [],
             wallHint={
                 "multi": "Palette spreads four wallpaper colours over the zones; complementary uses its main colour "
                          "and the opposite. With one zone selected, that zone gets one of them.",
@@ -267,7 +278,7 @@ class ExpressiveApp(Controller):
         if fx.is_software(self.effect):
             shown = self.sw_colors
         elif self.effect == "off":
-            shown = ["000000"] * 4
+            shown = ["000000"] * self.zone_count
         else:
             shown = self.colors
         self.store.put(shownColors=["#" + c for c in shown], ringBright=bool(self.blink_on))
@@ -378,13 +389,16 @@ class ExpressiveApp(Controller):
             device=self.sysinfo.get("Device") or sysinfo.device_name(),
             icons={name: chr(code) for name, code in CODEPOINTS.items()}, iconFamily=self.icon_family,
             hardwareEffects=effect_list(fx.HARDWARE_EFFECTS), softwareEffects=effect_list(fx.SOFTWARE_EFFECTS),
+            seasonalEffects=effect_list(fx.SEASONAL_EFFECTS),
+            whatsNew=self.whats_new or [], appVersion=APP_VERSION,
             chargeModes=modes,
             powerProfiles=[{"value": p, "label": PROFILE_NAMES.get(p, p), "icon": PROFILE_ICONS.get(p, "cog")}
                            for p in platform_profile_choices()],
             presets=[{"name": name, "color": "#" + color} for name, color in T.PRESETS],
             themes=scheme.THEME_NAMES, modes=scheme.MODES,
-            keyRects=[[*key, zone] for key, zone in zip(kb.KEYS, kb.KEY_ZONES)], keyboardBody=[list(p) for p in kb.BODY],
-            zoneBands=[list(band) for band in kb.ZONE_BANDS], keyboardSize=[kb.LAYOUT_W, kb.LAYOUT_H],
+            keyRects=[[*key, zone] for key, zone in zip(kb.KEYS, self.key_zones)],
+            keyboardBody=[list(p) for p in kb.BODY],
+            zoneBands=[list(band) for band in self.zone_bands], keyboardSize=[kb.LAYOUT_W, kb.LAYOUT_H],
             status="", statusSerial=0, pickerSerial=0, pairingPhone="", pairingCode="", systemRows=[],
             systemLoading=False, logo="",
             deviceToggles=self.device_toggles,
@@ -431,12 +445,20 @@ class ExpressiveApp(Controller):
         else:
             dark = self.ui_mode == "Dark"
         seed, faithful = scheme.seed_for(self.ui_theme)
-        key = (seed, dark, faithful)
-        self.store.put(theme=self.ui_theme, mode=self.ui_mode, dark=dark)
+        season = seasons.current() if self.conf.get("seasonal_themes", True) else None
+        tertiary = None
+        if season:
+            seed, faithful, tertiary = season["seed"], True, season["tertiary"]
+        key = (seed, dark, faithful, tertiary)
+        self.store.put(theme=self.ui_theme, mode=self.ui_mode, dark=dark,
+                       seasonal=bool(self.conf.get("seasonal_themes", True)),
+                       seasonalDecorations=bool(self.conf.get("seasonal_decorations", True)),
+                       season={k: season[k] for k in ("key", "name", "icon", "greeting", "decoration", "effect")}
+                       if season else None)
         if key == self._scheme_key:
             return
         self._scheme_key = key
-        colors = scheme.build(seed, dark, faithful)
+        colors = scheme.build(seed, dark, faithful, tertiary)
         self._accent = colors["primary"]
         self.md.put(**{scheme.qml_name(role): QColor(value) for role, value in colors.items()})
         if self.window:
@@ -499,6 +521,18 @@ class Api(QObject):
     @Slot(int)
     def toggleZone(self, zone):
         self.app.toggle_zone(zone)
+
+    @Slot(int)
+    def toggleZoneBreak(self, position):
+        self.app.toggle_zone_break(position)
+
+    @Slot(int)
+    def evenZones(self, count):
+        self.app.even_zones(count)
+
+    @Slot(bool)
+    def setEditingZones(self, on):
+        self.app.set_editing_zones(on)
 
     @Slot(QColor)
     def pickColor(self, color):
@@ -684,6 +718,19 @@ class Api(QObject):
             self.app.export_profile_to(path)
 
     # appearance and settings
+    @Slot(bool)
+    def setSeasonal(self, on):
+        self.app.conf["seasonal_themes"] = bool(on)
+        self.app.apply_scheme()
+        self.app.refresh_logo()
+        self.app.schedule_save()
+
+    @Slot(bool)
+    def setSeasonalDecorations(self, on):
+        self.app.conf["seasonal_decorations"] = bool(on)
+        self.app.apply_scheme()
+        self.app.schedule_save()
+
     @Slot(str)
     def setTheme(self, name):
         self.app.ui_theme = self.app.conf["expressive_theme"] = name
@@ -697,9 +744,6 @@ class Api(QObject):
         self.app.apply_scheme()
         self.app.schedule_save()
 
-    @Slot()
-    def useClassicDesign(self):
-        self.app.after(300, lambda: self.app.switch_design("classic"))  # the switch finishes moving first
 
     # structural support
     @Slot()

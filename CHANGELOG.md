@@ -1,5 +1,34 @@
 # Changelog
 
+## [4.0.0] - 2026-12-19
+
+A major release: zones of any size for the new Dynamic Lighting keyboards, seasonal themes, one design instead of two, and automations that hold up after sleep. Made in one night: I stayed up the whole night for this one.
+
+### Added
+- **Edit zones (zone RGB keyboards):** keyboards with light strips, such as the 24-strip Dynamic Lighting keyboard of the Legion 5 15IRX10, can be grouped into zones of any size. Turn on **Edit zones** on the Lighting page, then click a handle along the top of the keyboard to split the zones at that gap between strips or join them (each zone is outlined through the gaps between its keys), or pick a preset (4, 6, 8 or 12 equal zones, or every strip on its own). Colours stay where they were on the keyboard, the layout is saved, and every pattern, wallpaper colour, profile and Home Assistant command follows it. With many zones, the zone buttons show just their number.
+- **Help for keyboards that ignore the app:** the README, the website's help and its laptop check say to set the BIOS option **Default Lighting Controller** to **Application or Firmware**; with **Windows Dynamic Lighting or Firmware**, these keyboards don't take colours from Linux. Thanks to the tester who found it.
+- **After sleep:** the app sends the keyboard lighting again when the laptop wakes up, since keyboard controllers can lose their state while asleep, and automations get an **After waking from sleep** trigger.
+- **Automation log:** every event the automations see (charger, lid, wake-up, start, and times that match a rule) is written to `~/.cache/legion-control/automations.log` with the time, the trigger and what happened (which rules ran, no rule for it, or a step that failed), to make it easy to see why something did or didn't run.
+- **Keyboard reports** include the app's version.
+- **Seasonal themes:** Christmas in December and Halloween in October. The app takes the season's colours (red with evergreen, or pumpkin orange with purple), shows a badge in the header (with a greeting on Christmas and Halloween), and offers a keyboard effect for the season: **Christmas lights** (red, green and gold bulbs that move along and twinkle) or **Candle flicker** (warm candlelight with a purple glint now and then). The keyboard's own colours and effect are never changed by it; the effect is only offered. Falling snow or rising embers drift behind the pages (paused while the window is hidden) and have their own switch. Settings → Seasonal themes turns it all off; your own colours come back after the season.
+- **What's new:** after an update, the app opens a short list of what changed in that version, once, with a link to the full changelog.
+
+### Changed
+- **Zone RGB keyboards:** the default four zones now have the same number of strips each (6 + 6 + 6 + 6 on a 24-strip keyboard), instead of splitting the keyboard's width into quarters (7 + 6 + 5 + 6).
+- **Home Assistant and phone:** `colors` accepts any number of colours and spreads them over the zones.
+- **Website laptop check:** the command no longer prints errors when `lsusb` is missing or a HID descriptor can't be read.
+- **True off:** Off now switches the keyboard backlight off in the firmware, the way Fn+Space does, instead of only sending black over USB. Any other lighting turns it on again, and attention flashes still show while it's off (the backlight comes on for the flash and goes off again after). Works on keyboards that have the kernel's `kbd_backlight` LED, through UPower, with no password.
+- **Fewer keyboard writes:** the 4-zone keyboard is only written when what it shows changes (a repeated frame is skipped), and Fire at its fastest speed sends at most 20 frames a second instead of 25.
+- **Updates** follow the latest release even when its number is lower than the installed one (a withdrawn release published again), not only when it's higher.
+
+### Fixed
+- **Keyboard turned off with Fn+Space:** the app couldn't turn it back on, because Fn+Space switches the keyboard off in the firmware and colours sent over USB stay dark until it is on again. Applying any lighting other than Off now turns the firmware backlight back on (at Low or High), through UPower, with no password.
+- **Two copies running at once:** opening the app while it was busy could start a second copy, and the two fought over the keyboard ("Resource busy") and the Home Assistant and phone ports. A lock file held while the app runs now makes sure only one copy starts; a second launch just shows the window.
+- **Longarm** only lists the seasonal keyboard effect during its season.
+
+### Removed
+- **The classic design.** The Material 3 Expressive window is now the only one: the design toggle, `--classic` / `--expressive`, `install-online.sh --classic-only`, `requirements-expressive.txt` and the CustomTkinter and pystray packages are gone. PySide6 and materialyoucolor are now regular requirements, installed by `run.sh`, the installer and the updater. Why: keeping two windows in step was too much upkeep. Every feature had to be built and tested twice, and the Expressive design is the one people use, so the time now goes into one window.
+
 ## [3.2.2] - 2026-12-16
 ### Added
 - **Zone RGB (Dynamic Lighting) keyboards:** 2025 Legions with 24-zone RGB (such as the Legion 5 15IRX10, ITE 8258 `048d:c195`) use the standard HID LampArray protocol. A new driver reads the report layout from the keyboard's descriptor and the lamps and their positions from the keyboard, splits the lamps into the app's four zones from left to right, takes over from the keyboard's own lighting, and animates Breath, Wave and Hue itself (these keyboards store no effects). Both designs show the full Lighting page for it, and its keyboard report lists the lamps. The lighting rule gains a line for `048d:c1??` that gives access only to the user at the laptop (`uaccess`), since the same chip also carries the key input. Tested against a simulated chip only.

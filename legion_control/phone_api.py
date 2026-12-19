@@ -15,7 +15,7 @@ Every other request needs "Authorization: Bearer <token>".
     GET  /specs       label and value rows describing this machine
     GET  /state       the sections this machine has: device, keyboard, battery, power, system, containers, screens,
                       volume
-    POST /keyboard    any of: effect, color, colors (4), brightness (Low/High/Off), speed (1-4), profile
+    POST /keyboard    any of: effect, color, colors (one per zone; other counts are spread), brightness (Low/High/Off), speed (1-4), profile
     POST /power       charge_mode (normal/conservation/rapid) and/or power_profile
     POST /brightness  {"screen": "display0", "percent": 50}
     POST /volume      {"percent": 40} and/or {"muted": true}

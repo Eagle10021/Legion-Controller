@@ -31,6 +31,7 @@ TRIGGERS = [
     ("lid_close", "Lid closed", "laptop-off"),
     ("time", "At a time of day", "clock-outline"),
     ("startup", "When Legion Control starts", "play-circle-outline"),
+    ("resume", "After waking from sleep", "weather-night"),
 ]
 TRIGGER_LABELS = {key: label for key, label, _icon in TRIGGERS}
 STEP_TYPES = [
@@ -128,11 +129,14 @@ class Watcher:
     def poll(self):
         fired = []
         now = time.time()
-        if not self.started:
+        first = not self.started
+        if first:
             self.started = True
             fired.append(("startup", None))
-        resumed = now - self.last_poll > self.RESUME_GAP
+        resumed = not first and now - self.last_poll > self.RESUME_GAP
         self.last_poll = now
+        if resumed:
+            fired.append(("resume", None))
 
         ac = devices.ac_online()
         if ac is not None and ac != self.state.get("ac"):

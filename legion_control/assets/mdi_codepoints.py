@@ -100,4 +100,9 @@ CODEPOINTS = {
     "skip-next": 0xF04AD,
     "download": 0xF01DA,
     "update": 0xF06B0,
+    "view-column": 0xF056D,
+    "snowflake": 0xF0717,
+    "halloween": 0xF0BA3,
+    "string-lights": 0xF12BA,
+    "candle": 0xF05E2,
 }

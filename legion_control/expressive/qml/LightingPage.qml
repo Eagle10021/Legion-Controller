@@ -67,17 +67,22 @@ GridLayout {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 36
                 Repeater {
-                    model: 4
+                    model: app.zoneBands.length
                     Btn {
                         required property int index
                         readonly property bool lit: app.zoneColors[index] !== "#000000"
+                        // with many narrow zones the buttons show only the zone number
+                        readonly property bool compact: app.zoneBands.length > 6
+                        readonly property real band: (app.zoneBands[index][1] - app.zoneBands[index][0])
+                                                     * keyboard.unit
                         x: (app.zoneBands[index][0] + app.zoneBands[index][1]) / 2 * keyboard.unit - width / 2
-                        size: 34
-                        fontSize: 12
+                        width: compact ? Math.min(implicitWidth, band - 2) : implicitWidth
+                        size: compact ? 28 : 34
+                        fontSize: compact ? 11 : 12
                         tone: lit ? "tonal" : "outlined"
                         selected: app.selected === index
-                        glyph: lit ? "power" : "power-off"
-                        text: "Zone " + (index + 1)
+                        glyph: compact ? "" : lit ? "power" : "power-off"
+                        text: compact ? String(index + 1) : "Zone " + (index + 1)
                         tip: "Turn zone " + (index + 1) + " on or off"
                         onClicked: api.toggleZone(index)
                     }
@@ -85,8 +90,39 @@ GridLayout {
             }
             Hint {
                 horizontalAlignment: Text.AlignHCenter
-                text: app.selected === -1 ? "Editing all zones. Click a zone on the keyboard to edit it alone."
+                text: app.editingZones
+                    ? "Click a gap between the light strips to split the zones there, or to join them. "
+                      + app.zoneBands.length + (app.zoneBands.length === 1 ? " zone." : " zones.")
+                    : app.selected === -1 ? "Editing all zones. Click a zone on the keyboard to edit it alone."
                     : "Editing zone " + (app.selected + 1) + ". Click outside the keys to edit all zones."
+            }
+            SwitchRow {
+                visible: app.customZones
+                Layout.fillWidth: true
+                title: "Edit zones"
+                hint: "This keyboard lights in " + (app.zoneGaps.length + 1) + " strips. Group them into zones of "
+                      + "any size: one zone per strip, a wide one for the letters, narrow ones for the arrows."
+                active: app.editingZones
+                onFlipped: api.setEditingZones(!app.editingZones)
+            }
+            Flow {
+                visible: app.customZones && app.editingZones
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: app.zonePresets
+                    Btn {
+                        required property var modelData
+                        size: 34
+                        fontSize: 12
+                        tone: "outlined"
+                        selected: app.zoneBands.length === modelData
+                        glyph: "view-column"
+                        text: modelData === app.zoneGaps.length + 1 ? "Every strip" : modelData + " equal"
+                        tip: "Split the keyboard into " + modelData + " zones of the same size"
+                        onClicked: api.evenZones(modelData)
+                    }
+                }
             }
         }
 
@@ -104,6 +140,19 @@ GridLayout {
             RowLayout {
                 spacing: 6
                 Repeater { model: app.softwareEffects; Tile {} }
+            }
+            Caption {
+                visible: !!app.season
+                text: app.season ? app.season.name : ""
+            }
+            RowLayout {
+                visible: !!app.season
+                spacing: 6
+                Repeater {
+                    model: app.season ? app.seasonalEffects.filter(e => e.value === app.season.effect) : []
+                    Tile {}
+                }
+                Item { Layout.fillWidth: true; Layout.preferredWidth: 4 }
             }
             RowLayout {
                 Layout.topMargin: 4
@@ -256,7 +305,7 @@ GridLayout {
                     Layout.fillWidth: true
                     tone: "outlined"
                     glyph: "gradient-horizontal"
-                    text: "Gradient 1 → 4"
+                    text: "Gradient 1 → " + app.zoneBands.length
                     onClicked: api.gradient()
                 }
                 Btn {

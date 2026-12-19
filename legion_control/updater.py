@@ -32,7 +32,7 @@ HOME = os.path.join(os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local
 VERSIONS = os.path.join(HOME, "versions")
 CURRENT = os.path.join(HOME, "current")
 VENV = os.path.join(HOME, "venv")
-REQUIREMENTS = ("requirements.txt", "requirements-expressive.txt")
+REQUIREMENTS = ("requirements.txt",)
 
 
 VERSION_RE = re.compile(r"^\d+(\.\d+){0,3}$")          # plain numbers only: it becomes a folder name
@@ -79,7 +79,10 @@ def latest():
 
 
 def is_newer(release):
-    return bool(release) and parse(release["version"]) > parse(__version__)
+    """True when the latest release differs from this version. Usually that means newer; a release that was
+    withdrawn and published again under a lower number (4.0.1 -> 4.0.0) also counts, so installed copies follow
+    the latest release instead of staying on one that no longer exists."""
+    return bool(release) and parse(release["version"]) != parse(__version__)
 
 
 def install(release, progress=lambda text: None):

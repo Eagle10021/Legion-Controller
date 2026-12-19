@@ -12,6 +12,54 @@ except ImportError:          # only the 4-zone keyboard needs pyusb; the keyboar
 log = logging.getLogger(__name__)
 
 
+KBD_LED_GLOB = "/sys/class/leds/*kbd_backlight/brightness"
+_last_check = 0.0
+
+
+def _firmware_level():
+    """The firmware backlight level (0 = off), or None on keyboards without the kernel's kbd_backlight LED."""
+    import glob
+    for path in glob.glob(KBD_LED_GLOB):
+        try:
+            with open(path) as f:
+                return int(f.read().strip() or 0)
+        except (OSError, ValueError):
+            return None
+    return None
+
+
+def _set_firmware_level(level):
+    result = subprocess.run(["busctl", "--system", "call", "org.freedesktop.UPower",
+                             "/org/freedesktop/UPower/KbdBacklight", "org.freedesktop.UPower.KbdBacklight",
+                             "SetBrightness", "i", str(level)], capture_output=True, text=True)
+    if result.returncode != 0:
+        log.warning("Couldn't set the keyboard backlight to %s: %s", level, result.stderr.strip())
+
+
+def wake_backlight(level, now=False):
+    """Fn+Space (or the app's Off) turns the keyboard off in the firmware (the kernel's kbd_backlight LED); colours
+    sent over USB stay dark until it is on again. Turns it back on at level (1 low, 2 high) through UPower, which
+    needs no password; True if it did. Unless now is set, checked at most once a second, since lighting is applied many times a
+    second during effects."""
+    global _last_check
+    import time
+    if not now and time.monotonic() - _last_check < 1:
+        return False
+    _last_check = time.monotonic()
+    if _firmware_level() == 0:
+        _set_firmware_level(level)
+        return True
+    return False
+
+
+def backlight_off():
+    """True off: switches the backlight off in the firmware, like Fn+Space, not only to black over USB."""
+    global _last_check
+    _last_check = 0.0                  # the next lighting change turns it on again straight away
+    if _firmware_level():
+        _set_firmware_level(0)
+
+
 class LedController:
     """
     Talks to the Lenovo Legion 4-zone lighting chip (ITE 8295 and its relatives, 048d:c9xx) with raw USB
@@ -77,10 +125,19 @@ class LedController:
         data += [0] * 13
         return data
 
+    _last_sent = None
+
+    def forget_state(self):
+        """After sleep the chip may have reset: the next payload is sent even if it matches the last one."""
+        self._last_sent = None
+
     def send_control_string(self, data):
-        """Send a payload. Returns True on success; errors are logged, not raised."""
+        """Send a payload. Returns True on success; errors are logged, not raised. A payload identical to the last
+        one is skipped: effects that repeat frames (Battery, Heartbeat pauses) don't write the chip again."""
         if not self.device:
             return False
+        if list(data) == self._last_sent:
+            return True
         try:
             if self.device.is_kernel_driver_active(0):
                 try:
@@ -89,8 +146,10 @@ class LedController:
                     pass
             self.device.ctrl_transfer(bmRequestType=0x21, bRequest=0x9, wValue=0x03CC, wIndex=0x00,
                                       data_or_wLength=data)
+            self._last_sent = list(data)
             return True
         except usb.core.USBError as e:
+            self._last_sent = None
             log.error("USB write to the keyboard failed: %s", e)
             return False
 
@@ -323,7 +382,8 @@ class LampArrayController:
     A HID LampArray ("Dynamic Lighting") keyboard, such as the 24-zone RGB keyboard of 2025 Legions (ITE 8258,
     048d:c195), over hidraw feature reports. The protocol is the standard one from the HID Lighting and Illumination
     usage page (0x59); report IDs and layouts are read from the device's own descriptor, the lamps and their
-    positions from the device. The four zones of the app are the lamps split into four bands from left to right.
+    positions from the device. The app's zones are runs of neighbouring lamps in left-to-right order, set by where
+    they break (set_breaks): four equal zones by default, any sizes the user chooses, up to one zone per lamp.
     LampArray devices have no stored effects, so Breath, Wave and Hue are animated here in a background thread.
     """
     kind = "lamparray"
@@ -339,7 +399,7 @@ class LampArrayController:
         import threading
         from . import model
         self.path, self.fd = path, None
-        self.zones, self.lamps, self.reports = [[], [], [], []], [], {}
+        self.zones, self.lamps, self.reports, self.breaks = [[], [], [], []], [], {}, []
         self._lock = threading.Lock()
         self._thread, self._animation, self._autonomous = None, None, None
         self.interval = 0.033
@@ -417,15 +477,51 @@ class LampArrayController:
             info = self._get(self.ATTR_RESPONSE)
             self.lamps.append((info.get(self.LAMP_ID, [lamp])[0], info.get(self.POS_X, [lamp])[0],
                                info.get(self.POS_Y, [0])[0]))
-        xs = [x for _, x, _ in self.lamps]
-        low, high = min(xs), max(xs)
-        for lamp_id, x, _ in self.lamps:
-            band = 0 if high == low else min(3, int((x - low) * 4 / (high - low + 1)))
-            self.zones[band].append(lamp_id)
+        self.set_breaks(self.even_breaks(4))
         self.batch = sum(1 for u, *_ in self.reports[self.MULTI][1]["fields"] if u & 0xFFFF == self.LAMP_ID)
         self.max = {c: self._channel_max(self.MULTI, c) for c in (self.RED, self.GREEN, self.BLUE, self.INTENSITY)}
         log.info("LampArray keyboard: %d lamps (kind %s), %d per update, zones %s", count,
                  attrs.get(self.KIND, ["?"])[0], self.batch, [len(z) for z in self.zones])
+
+    def zone_choices(self):
+        """Zone counts that split the lamps into equal groups: from four up to one zone per lamp (the presets)."""
+        count = len(self.lamps)
+        return [n for n in range(4, count + 1) if count % n == 0] or [count]
+
+    def even_breaks(self, n):
+        """The breaks that split the lamps into n groups of (nearly) equal size."""
+        count = len(self.lamps)
+        n = max(1, min(count, int(n)))
+        return [round(k * count / n) for k in range(1, n)]
+
+    def set_breaks(self, breaks):
+        """
+        Splits the lamps, in left-to-right order, into zones. breaks: the positions (1 to lamps - 1) where a new zone
+        starts, so [6, 12, 18] gives four zones of six on a 24-lamp keyboard. Invalid entries are dropped; returns
+        the breaks in use.
+        """
+        count = len(self.lamps)
+        breaks = sorted({int(b) for b in breaks if isinstance(b, (int, float)) and 0 < int(b) < count})
+        ordered = [lamp for lamp, _, _ in sorted(self.lamps, key=lambda lamp: (lamp[1], lamp[2]))]
+        bounds = [0] + breaks + [count]
+        self.zones = [ordered[a:b] for a, b in zip(bounds, bounds[1:])]
+        self.breaks = breaks
+        self._data = None
+        return breaks
+
+    def gap_edges(self):
+        """Where each gap between neighbouring lamps lies, as fractions (0-1) of the lamps' width from left to right:
+        lamps - 1 values, the places a zone can start."""
+        xs = sorted(x for _, x, _ in self.lamps)
+        low, high = xs[0], xs[-1]
+        if high == low:
+            return [k / len(xs) for k in range(1, len(xs))]
+        return [((a + b) / 2 - low) / (high - low) for a, b in zip(xs, xs[1:])]
+
+    def zone_edges(self):
+        """Where one zone ends and the next begins, as fractions (0-1) of the lamps' width from left to right."""
+        gaps = self.gap_edges()
+        return [gaps[b - 1] for b in self.breaks]
 
     def describe(self):
         """The lamps for a keyboard report: id, x and y in micrometres, and the zone each is in."""
@@ -437,6 +533,10 @@ class LampArrayController:
         if self._autonomous is not False:
             self._set(self.CONTROL, {self.AUTONOMOUS: [0]})
             self._autonomous = False
+
+    def forget_state(self):
+        """After sleep: the keyboard may have gone back to its own lighting, so the next write takes over again."""
+        self._autonomous, self._data = None, None
 
     def release(self):
         """Gives the lighting back to the keyboard's own (autonomous) mode."""
@@ -462,7 +562,8 @@ class LampArrayController:
                 self.INTENSITY: [self.max[self.INTENSITY]] * len(chunk)})
 
     def _zone_colors(self, colors, scale=1.0):
-        colors = (list(colors) + [(0, 0, 0)] * 4)[:4]
+        n = len(self.zones)
+        colors = (list(colors) + [(0, 0, 0)] * n)[:n]
         return {lamp: tuple(int(v * scale) for v in colors[z]) for z, lamps in enumerate(self.zones) for lamp in lamps}
 
     # ---------------------------------------------------------------- animations (Breath, Wave, Hue)
@@ -512,10 +613,10 @@ class LampArrayController:
         self._thread = threading.Thread(target=run, daemon=True)
         self._thread.start()
 
-    # ---------------------------------------------------------------- the 4-zone interface
+    # ---------------------------------------------------------------- the zone interface
     def build_control_string(self, effect, colors=None, speed=1, brightness=1, wave_direction=None):
-        return {"effect": effect, "colors": [_rgb(c) for c in (colors or [])][:4], "speed": max(1, min(4, speed)),
-                "scale": self.LOW if brightness == 1 else 1.0, "direction": (wave_direction or "LTR").upper()}
+        return {"effect": effect, "colors": [_rgb(c) for c in (colors or [])][:len(self.zones)],
+                "speed": max(1, min(4, speed)), "scale": self.LOW if brightness == 1 else 1.0, "direction": (wave_direction or "LTR").upper()}
 
     def send_control_string(self, data):
         if not self.available:
@@ -555,6 +656,9 @@ class WhiteBacklight:
 
     def build_control_string(self, effect, colors=None, speed=1, brightness=1, wave_direction=None):
         return 0 if effect == "off" else min(self.levels, brightness)
+
+    def forget_state(self):
+        self._sent = None
 
     def send_control_string(self, level):
         if level == self._sent:

@@ -59,3 +59,63 @@ def _zone_of(x):
 
 
 KEY_ZONES = [_zone_of((k[0] + k[2]) / 2) for k in KEYS]
+_LEFT, _RIGHT = ZONE_BANDS[0][0], ZONE_BANDS[-1][1]
+
+
+def zone_layout(edges=None):
+    """
+    The zone of each key and each zone's band (x1, x2) in layout units. edges: where one zone ends and the next
+    begins, as fractions (0-1) of the keyboard's width (from the keyboard's lamp positions); None gives the fixed
+    four zones of the 4-zone keyboards.
+    """
+    if edges is None:
+        return list(KEY_ZONES), [tuple(b) for b in ZONE_BANDS]
+    splits = [_LEFT + f * (_RIGHT - _LEFT) for f in edges]
+    bounds = [_LEFT] + splits + [_RIGHT]
+    zones = [next((i for i, edge in enumerate(splits) if (k[0] + k[2]) / 2 < edge), len(splits)) for k in KEYS]
+    return zones, list(zip(bounds, bounds[1:]))
+
+
+def _rows():
+    """The keyboard's rows as (top, bottom) bands that meet halfway through the gaps between key rows."""
+    normal = sorted({(k[1], k[3]) for k in KEYS if k[3] - k[1] < 80})
+    rows = []
+    for top, bottom in normal:
+        if rows and top - rows[-1][0] < 20:          # keys a few units lower (the arrow keys) share the row
+            rows[-1][1] = max(rows[-1][1], bottom)
+        else:
+            rows.append([top, bottom])
+    edges = [BODY[0][1]] + [(a[1] + b[0]) / 2 for a, b in zip(rows, rows[1:])] + [LAYOUT_H - 10]
+    return list(zip(edges, edges[1:]))
+
+
+ROWS = _rows()
+
+
+def split_path(x):
+    """
+    Where a zone split at x (layout units) runs on the drawing: through the gaps between keys, one step per row, so
+    it outlines the keys instead of cutting through them. Returns polylines ([[x, y], ...]); a row with keys on only
+    one side of the split ends a polyline.
+    """
+    lines, line = [], []
+    for top, bottom in ROWS:
+        keys = [k for k in KEYS if k[1] < bottom and k[3] > top]
+        left = [k[2] for k in keys if (k[0] + k[2]) / 2 < x]
+        right = [k[0] for k in keys if (k[0] + k[2]) / 2 >= x]
+        if not left or not right:
+            if len(line) > 1:
+                lines.append(line)
+            line = []
+            continue
+        gx = (max(left) + min(right)) / 2
+        floor = max(k[3] for k in KEYS if k[0] - 12 <= gx <= k[2] + 12) + 10    # the body's lower edge here
+        if top >= floor:
+            if len(line) > 1:
+                lines.append(line)
+            line = []
+            continue
+        line += [[gx, top], [gx, min(bottom, floor)]]
+    if len(line) > 1:
+        lines.append(line)
+    return lines

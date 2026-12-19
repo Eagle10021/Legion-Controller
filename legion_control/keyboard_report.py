@@ -14,6 +14,7 @@ import os
 import platform
 import sys
 
+from . import __version__
 from . import model
 from .hardware import SpectrumController
 
@@ -49,6 +50,7 @@ def base_report():
     info = model.describe()
     return {
         "report_version": 2,
+        "app_version": __version__,
         "model": {k: info.get(k) for k in ("vendor", "name", "code", "generation", "machine_type", "bios")},
         "kernel": platform.release(),
         "lighting": info["lighting"],

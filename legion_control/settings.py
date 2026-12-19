@@ -15,7 +15,6 @@ DEFAULT_PROFILE = {"effect": "static", "brightness": "Low", "speed": 2, "wave_di
                    "colors": ["39c5bb"] * 4}
 
 DEFAULTS = {
-    "design": "classic",                  # "classic" or "expressive" (Material 3 Expressive)
     "expressive_theme": "Material You",   # the Expressive design's colour source: "Material You" or a theme name
     "expressive_mode": "System",          # "System", "Light" or "Dark" (Expressive design only)
     "theme": "Miku",
@@ -35,6 +34,10 @@ DEFAULTS = {
     "colour_source": "wallpaper",  # what Follow keeps it on: "wallpaper" (see wallpaper_mode) or "material"
     "wallpaper_fade": True,        # ... one zone at a time, in a random order, instead of all at once
     "wallpaper_mode": "palette",   # "single", "palette" or "complement": what the last wallpaper choice was
+    "seen_version": None,          # for the What's new sheet (whats_new.py)
+    "seasonal_themes": True,       # Christmas in December, Halloween in October (seasons.py)
+    "seasonal_decorations": True,  # ... with falling snow / rising embers behind the pages
+    "zone_breaks": None,           # zone keyboards (LampArray): lamp positions where a zone starts; None = four
     "profiles": {"Default": dict(DEFAULT_PROFILE)},
     "automations": [],             # rules like Legion Toolkit's (see automations.py)
     "dashboard": {},               # the Expressive design's Home page layout (see dashboard.py); {} = the default

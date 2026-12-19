@@ -37,8 +37,14 @@ def qml_name(role):
     return role
 
 
-def build(seed, dark, faithful=False):
-    """{role: '#rrggbb'} for a seed colour."""
+def build(seed, dark, faithful=False, tertiary=None):
+    """{role: '#rrggbb'} for a seed colour. tertiary: a second seed whose primary colours become the tertiary
+    roles (the seasonal themes pair two colours, such as red with evergreen)."""
     scheme = (SchemeFidelity if faithful else SchemeTonalSpot)(Hct.from_int(0xFF000000 | int(seed, 16)), dark, 0.0)
     colors = MaterialDynamicColors()
-    return {role: "#%06x" % (getattr(colors, role).get_hct(scheme).to_int() & 0xFFFFFF) for role in ROLES}
+    out = {role: "#%06x" % (getattr(colors, role).get_hct(scheme).to_int() & 0xFFFFFF) for role in ROLES}
+    if tertiary:
+        second = build(tertiary, dark, faithful)
+        for role in ("tertiary", "onTertiary", "tertiaryContainer", "onTertiaryContainer"):
+            out[role] = second[role.replace("Tertiary", "Primary").replace("tertiary", "primary")]
+    return out

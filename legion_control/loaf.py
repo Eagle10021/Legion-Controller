@@ -32,7 +32,7 @@ AMBER = "ffb000"
 OFFICIAL_REPO = "Eagle10021/Legion-Controller"
 HEADERS = {"Accept": "application/vnd.github+json", "User-Agent": "legion-control-verify"}
 MAX_LOAF_BYTES = 8 * 1024 * 1024
-WHERE = "Structural support (System page; classic design: the information window)"
+WHERE = "Structural support (System page)"
 
 # What is checked: everything that runs, plus the loaf. Documentation, screenshots and the website are not.
 CHECKED_DIRS = ("legion_control/", "extras/")
