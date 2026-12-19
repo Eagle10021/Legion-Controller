@@ -50,3 +50,20 @@ How the app got from a single script to what it is today.
 - **Knows which Legion it is:** model, generation and keyboard are detected (4-zone RGB, per-key RGB or white backlight), and only what the laptop has is shown. A per-key keyboard driver, one udev rule for every Legion lighting chip, and a firmware charge limit on laptops that offer one.
 - **Reports from inside the app:** problems, ideas, and for per-key keyboards a guided report that names each key, after asking permission, to help add per-key colours.
 - New screenshots, a contents list and a setup checklist in the README.
+
+## December 8, 2026: versions 3.1.0 to 3.2.1
+- **One-command install and built-in updates** from GitHub Releases.
+- **A website, [legion.01blue.org](https://legion.01blue.org):** laptop check, install builder, screen tour, changelog and help.
+- **Structural support:** Senko Loaf now holds the app up, and shows whether the copy matches its release.
+- Home sensor cards line up, chips are named, and charger automations catch up when the app starts.
+
+## December 16, 2026: version 3.2.2, 24-zone keyboard support done
+- **Support for 24-zone keyboards: done.** The Dynamic Lighting keyboards of 2025 Legions work, with a tester's help.
+- Keyboard reports list every lighting device, so unsupported keyboards can be added.
+
+## December 19, 2026: version 4.0.0
+- **Edit zones:** group a keyboard's light strips into zones of any size.
+- **Seasonal themes**, a What's new sheet and an automation log.
+- **Lighting after sleep and Fn+Space:** the app restores it, and Off now switches the backlight off in the firmware.
+- **One design:** the classic window was removed, so every feature is built and tested once.
+

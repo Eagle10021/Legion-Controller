@@ -4,11 +4,11 @@ Keyboard lighting, battery, charging and laptop controls for Lenovo Legion lapto
 
 **Website and install guide: [legion.01blue.org](https://legion.01blue.org)**
 
-![Legion Control in the Material 3 Expressive design](images/preview.png)
+![Legion Control, Lighting page](images/preview.png)
 
 ## Contents
 
-* [Two designs](#two-designs) · [Features](#features)
+* [The window](#the-window) · [Features](#features)
 * [Install](#install)
   1. [Get the app and run it](#install)
   2. [Window packages](#window-packages)
@@ -16,31 +16,35 @@ Keyboard lighting, battery, charging and laptop controls for Lenovo Legion lapto
   4. [Charging and switch permissions](#charging-mode-permissions) (optional, skips password prompts)
   5. [LenovoLegionLinux module](#lenovolegionlinux-module-optional) (optional, adds the extra switches and fan sensors)
   6. [App menu entry](#app-menu-entry)
-* [Supported laptops](#supported-laptops) · [Per-key keyboard reports](#have-a-per-key-keyboard-send-in-a-report)
+* [Supported laptops](#supported-laptops) · [Per-key keyboard reports](#have-a-per-key-keyboard-send-in-a-report) · [Is my copy the real one?](#is-my-copy-the-real-one)
 * [Reporting problems and ideas](#reporting-problems-and-ideas) · [Home Assistant](#home-assistant) · [Phone app](#phone-app) · [Settings and files](#settings-and-files)
 * [Project layout](#project-layout) · [Credits](#credits) · [License](#license)
 
-## Two designs
+## The window
 
 Legion Control is a Qt Quick window in Material 3 Expressive, with Material You colours that follow your wallpaper, or one of the themes. Light, dark or following the system.
 
 ![Legion Control, light](images/expressive-light.png)
 
-Up to version 3.2.2 there was also a classic CustomTkinter window; it was removed in 4.0.0 (December 2026) because keeping two windows in step was too much upkeep: every feature had to be built and tested twice, and the Expressive design is the one people use. Version 3.2.2 is still on the [releases page](https://github.com/Eagle10021/Legion-Controller/releases/tag/v3.2.2).
+The app groups everything into six pages (Home, Lighting, Power, Automations, Settings and System), with shape-morphing buttons, spring animations, a wavy charging bar and a floating toolbar. The Power page has buttons for the power profile (Quiet, Balanced, Performance).
 
-The app groups everything into six pages (Home, Lighting, Power, Automations, Settings and System), with shape-morphing buttons, spring animations, a wavy charging bar and a floating toolbar. It also adds power profile buttons (Quiet, Balanced, Performance) on the Power page.
-
-![Expressive design, Power page](images/expressive-power.png)
+![Power page](images/expressive-power.png)
 
 ## Features
 
 **Lighting**
 * **Hardware effects:** Static, Breath, Wave (with direction) and Hue, run by the keyboard's own controller.
 * **Software effects:** Police, Scanner, Heartbeat, Fire, Soft Wave and a **Battery gauge** that turns the keyboard into a charge meter (blinks red when low, calm red while charging).
-* **Per-zone colours:** click a zone on the keyboard drawing to edit it alone, or click outside the keys to edit all four at once. Each zone has its own on/off button.
+* **Per-zone colours:** click a zone on the keyboard drawing to edit it alone, or click outside the keys to edit them all at once. Each zone has its own on/off button.
+* **Edit zones** (24-strip Dynamic Lighting keyboards): group the light strips into zones of any size, or pick 4, 6, 8, 12 or one per strip.
+* **Off** switches the backlight off in the firmware, the way Fn+Space does, and choosing any lighting turns it back on.
 * **Colour tools:** saturation/value square and hue bar, hex and RGB fields, 8 presets, 12 recent colours, and a Z1 → Z4 gradient.
 * **Live preview** sends every change straight to the keyboard; otherwise press **Apply**.
 * **Profiles:** save, switch, import and export lighting setups as JSON.
+
+![Edit zones on a 24-strip keyboard, split into eight zones](images/zone-editor.png)
+
+*Edit zones on a 24-strip Dynamic Lighting keyboard (rendered with a simulated keyboard).*
 
 **Battery and power**
 * Charge, condition (capacity vs. design), wattage, time estimate and the current power profile (Fn+Q).
@@ -50,26 +54,28 @@ The app groups everything into six pages (Home, Lighting, Power, Automations, Se
 * **Always-on USB** (charge devices while the laptop sleeps or is off) and **Fn Lock**, where the kernel's `ideapad_acpi` offers them. (There is no camera switch: it fought the laptop's own camera key.)
 * **Microphone** mute: the default mic selected at that moment. If that is a virtual mic such as a soundboard's, it is the real mic feeding it, so it always matches the keyboard's mic key. Also the built-in screen's **refresh rate** (60 / 165 Hz on the 15ACH6H) and **turn off the screens** (KDE Plasma).
 
-**Home page** (Expressive design)
+**Home page**
 * Laid out like Lenovo Legion Toolkit's dashboard: CPU (APU on AMD, with the whole chip's power and the integrated GPU) and GPU sensors in matching cards, then **Power** (power mode, battery mode, Always-on USB), **Graphics** (Hybrid mode, discrete GPU state), **Display** (refresh rate, resolution, scale, overdrive, screens off) and **Other** (microphone, touchpad, Fn Lock, Windows key). **Edit dashboard** hides, moves and adds items.
 
 ![Home page](images/expressive-home.png)
 
 **Automations**
-* Like Legion Toolkit's: when the **charger is plugged in or unplugged**, the **lid opens or closes**, at a **time of day** (chosen days) or when the app starts, run a list of steps: power profile, charging mode, a lighting profile or keyboard off, refresh rate, a laptop switch, or the microphone. The charger rules also catch up when the app starts: if the charger was plugged in or out while the laptop was off, the matching rule runs.
-* Each one can be switched off, run by hand or edited on the Automations page. They run while the app is open, including from the tray.
+* Like Legion Toolkit's: when the **charger is plugged in or unplugged**, the **lid opens or closes**, **after waking from sleep**, at a **time of day** (chosen days) or when the app starts, run a list of steps: power profile, charging mode, a lighting profile or keyboard off, refresh rate, a laptop switch, or the microphone. The charger rules also catch up when the app starts: if the charger was plugged in or out while the laptop was off, the matching rule runs.
+* Each one can be switched off, run by hand or edited on the Automations page. They run while the app is open, including from the tray. Each event and what it did is logged in `~/.cache/legion-control/automations.log`.
 
 ![Automations page](images/expressive-automations.png)
 
 **App**
-* Seven themes: Miku, Teto, Neru, Phrolova, Shorekeeper, Encore and MaoMao. The Expressive design builds a full Material colour scheme from any of them, adds **Piggy Pink** and **Pinky Promise**, and defaults to **Material You** (your desktop's accent colour).
+* Seven themes: Miku, Teto, Neru, Phrolova, Shorekeeper, Encore and MaoMao. Each builds a full Material colour scheme; there are also **Piggy Pink** and **Pinky Promise**, and defaults to **Material You** (your desktop's accent colour).
 * Lives in the system tray when closed, so software effects keep running; launching it again brings the window back.
+* **Seasonal themes:** Christmas in December and Halloween in October, with a badge, falling snow or rising embers and an offered keyboard effect. Your keyboard is left as it is unless you pick that effect. Settings turns it off.
+* **What's new** is shown once after an update, and updates install from inside the app.
 * Optional **Home Assistant** link (see below).
 * Click the logo and it hops. Some old codes still work here, too. Up, up…
 
 ## Install
 
-Needs Python 3.10+, Tk, and on GNOME the AppIndicator extension for the tray icon. One command installs the latest release:
+Needs Python 3.10+, and on GNOME the AppIndicator extension for the tray icon. One command installs the latest release:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Eagle10021/Legion-Controller/main/install-online.sh | bash
@@ -105,7 +111,7 @@ sudo install -m 644 extras/99-legion-control-lighting.rules /etc/udev/rules.d/
 sudo udevadm control --reload-rules && sudo udevadm trigger
 ```
 
-### Supported laptops
+## Supported laptops
 
 The app reads the model from the firmware (for example *Legion 5 Gen 6, 15ACH6H, machine type 82JU*) and finds the keyboard the same way Lenovo Legion Toolkit does, then only shows what that laptop has:
 
@@ -127,7 +133,7 @@ Per-key colours (painting single keys) need to know which of the chip's key code
 
 Then open a [keyboard lighting report](https://github.com/Eagle10021/Legion-Controller/issues/new?template=per-key-keyboard.yml) and paste `~/legion-keyboard-report.json`. The report holds no personal details. `--identify` puts your own lighting back when it ends; `q` stops it, and running it again carries on where you left off.
 
-**Zone RGB (Dynamic Lighting) keyboards:** 2025 models such as the Legion 5 15IRX10 have a 24-zone RGB keyboard on a HID LampArray chip (ITE 8258, `048d:c195`). The app reads the lamps and their positions from the keyboard and drives them as zones: four equal ones by default, or any layout set with **Edit zones** on the Lighting page, from one zone per light strip to a few wide ones; Breath, Wave and Hue are animated by the app, since these keyboards store no effects. The lighting rule covers it, for the user logged in at the laptop only, because the same chip also carries the key input. *Built from the HID LampArray standard and tested against a simulated chip; reports from real keyboards are welcome.*
+**Zone RGB (Dynamic Lighting) keyboards:** 2025 models such as the Legion 5 15IRX10 have a 24-zone RGB keyboard on a HID LampArray chip (ITE 8258, `048d:c195`). The app reads the lamps and their positions from the keyboard and drives them as zones: four equal ones by default, or any layout set with **Edit zones** on the Lighting page, from one zone per light strip to a few wide ones; Breath, Wave and Hue are animated by the app, since these keyboards store no effects. The lighting rule covers it, for the user logged in at the laptop only, because the same chip also carries the key input. *Built from the HID LampArray standard, and working on a tester's Legion 5 15IRX10. Reports from other models are welcome.*
 
 **If the colours don't change:** in the BIOS (F2 at power-on), set **Configuration → Default Lighting Controller** to **Application or Firmware**. With **Windows Dynamic Lighting or Firmware**, the keyboard ignores the app's colours.
 
@@ -231,9 +237,10 @@ To switch local AI engines from the phone, add `ai_engines` to the `phone` secti
 | :--- | :--- |
 | `Legion_KBLight.py` | Launcher (kept under the old name so existing shortcuts work) |
 | `legion_control/controller.py` | Everything the app does, apart from the window: lighting, loops, profiles, links, settings |
-| `legion_control/expressive/` | The Material 3 Expressive design: `app.py` (host and tray), `scheme.py` (Material colours), `qml/` (pages and components) |
-| `legion_control/launch.py` | Chooses the design and restarts into the other one |
-| `legion_control/hardware.py` | USB packets for the ITE 8295 lighting chip; charging mode through `ideapad_acpi` |
+| `legion_control/expressive/` | The window: `app.py` (host and tray), `scheme.py` (Material colours), `qml/` (pages and components) |
+| `legion_control/launch.py` | Checks the window packages and restarts the app after an update |
+| `legion_control/hardware.py` | Lighting drivers (4-zone, Spectrum, LampArray, white backlight) and charging mode |
+| `legion_control/model.py` | Detects the model and the kind of keyboard |
 | `legion_control/effects.py` | Software effects, frame by frame |
 | `legion_control/battery.py` | Battery readings from `/sys/class/power_supply` |
 | `legion_control/devices.py` | Laptop switches (`ideapad_acpi`), refresh rate and screens off (`kscreen-doctor`), microphone (`pactl`, the selected real mic), charger and lid state |
@@ -242,11 +249,17 @@ To switch local AI engines from the phone, add `ai_engines` to the `phone` secti
 | `legion_control/themes.py` | Themes and colour presets: one line each |
 | `legion_control/ha_link.py` | Home Assistant push and command server |
 | `legion_control/settings.py` | Config file, defaults and migration |
-| `legion_control/assets/` | Icon font (a subset of Material Design Icons) and the Expressive design's text font |
+| `legion_control/dashboard.py`, `sensors.py` | Home page items and CPU / GPU readings |
+| `legion_control/wallpaper.py`, `seasons.py`, `logo.py` | Colours from the wallpaper, seasonal themes, the accent-coloured logo |
+| `legion_control/phone_api.py`, `desktop.py` | Longarm (phone app) server, brightness and volume |
+| `legion_control/attention.py` | Keyboard flash when a window needs attention |
+| `legion_control/updater.py`, `whats_new.py`, `loaf.py` | Updates, the What's new list, the integrity check |
+| `legion_control/keyboard_report.py`, `sysinfo.py` | Keyboard reports and system information |
+| `legion_control/assets/` | Icon font (a subset of Material Design Icons) and the text font |
 | `tools/make_icon_font.py` | Rebuilds the icon font: `python3 tools/make_icon_font.py new-icon-name` |
 | `tools/make_ui_font.py` | Rebuilds the text font |
 | `examples/home-assistant/` | Home Assistant package |
-| `extras/` | Optional udev rule for password-free charging mode, power profile and laptop switch changes |
+| `extras/` | udev rules: lighting access, password-free charging mode and switches, LenovoLegionLinux Fn keys |
 | `l5p-kbl/` | Reference implementation the USB code is based on |
 
 **Other models:** the keyboard drawing in `keyboard_layout.py` (`_legion5_gen6_keys`) is measured from the Legion 5 Gen 6 keyboard. The lighting works on any 4-zone Legion with the same controller; if your layout differs, the key rectangles and `_ZONE_SPLITS` are the only things to change.
@@ -254,7 +267,7 @@ To switch local AI engines from the phone, add `ai_engines` to the `phone` secti
 ## Credits
 
 * USB protocol from the [l5p-kbl](https://github.com/imShara/l5p-kbl) reverse-engineering work by Shara and Drakanio.
-* Expressive design text: [Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex), subset and renamed "Legion Sans" (SIL Open Font License, see `legion_control/assets/LegionSans-OFL.txt`).
+* Interface font: [Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex), subset and renamed "Legion Sans" (SIL Open Font License, see `legion_control/assets/LegionSans-OFL.txt`).
 * Material colour schemes: [materialyoucolor](https://github.com/T-Dynamos/materialyoucolor-python).
 * Icons: [Material Design Icons](https://pictogrammers.com/library/mdi/) by Pictogrammers (Pictogrammers Free License, see `legion_control/assets/MDI-LICENSE.txt`).
 * App logo: original artwork, `images/logo.svg` (editable; `images/logo.png` is the PNG). The app redraws it in the desktop accent colour (`legion_control/logo.py`). Not affiliated with or endorsed by Lenovo; "Legion" is a Lenovo trademark used only to name the supported laptops.
