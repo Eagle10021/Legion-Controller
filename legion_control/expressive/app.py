@@ -227,17 +227,27 @@ class ExpressiveApp(Controller):
         job.setTimerType(Qt.TimerType.PreciseTimer)
 
         def fire():
-            self._jobs.discard(job)
+            self._drop_job(job)
             fn()
 
+        job.fire = fire
         job.timeout.connect(fire)
         self._jobs.add(job)
         job.start(int(ms))
         return job
 
     def after_cancel(self, job):
-        job.stop()
+        if job in self._jobs:      # one that already ran is gone
+            job.stop()
+            self._drop_job(job)
+
+    def _drop_job(self, job):
+        """Frees a timer. It and its callback refer to each other through Qt, where Python's garbage collector can't
+        see it, so without this every timer the loops start would stay in memory for good."""
         self._jobs.discard(job)
+        job.timeout.disconnect(job.fire)
+        job.fire = None
+        job.deleteLater()
 
     @property
     def accent(self):

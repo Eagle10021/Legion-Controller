@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.0.2] - 2026-12-22
+### Fixed
+- **Memory leak:** the app's memory use grew by about 140 MB an hour for as long as it ran, until after a day or two it could fill the RAM and be closed by the system. Every check the app makes in the background (battery, lighting, automations and so on) started a timer that was never freed. They are now freed as soon as they have run. If you use 4.0.0, please update; until then, restarting the app gives the memory back.
+
+There is no 4.0.1: that number belonged to a release that was withdrawn.
+
 ## [4.0.0] - 2026-12-19
 
 A major release: zones of any size for the new Dynamic Lighting keyboards, seasonal themes, one design instead of two, and automations that hold up after sleep. Made in one night: I stayed up the whole night for this one.
