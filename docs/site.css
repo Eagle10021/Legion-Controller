@@ -225,6 +225,10 @@ li { margin: 4px 0; }
 .hint { font-size: 14.5px; color: var(--on-surface-variant); margin: 8px 0 0; }
 .label { display: block; font-size: 14px; font-weight: 700; color: var(--on-surface-variant); margin-bottom: 8px; }
 
+.film { margin: 20px 0 0; }
+.film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 28px; background: var(--container); }
+.film figcaption { margin-top: 12px; font-size: 14.5px; color: var(--on-surface-variant); }
+
 /* a one-line command with a big copy button */
 .command {
     display: flex; align-items: center; gap: 8px; margin: 18px 0 12px;
